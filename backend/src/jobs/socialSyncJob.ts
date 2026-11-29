@@ -1041,7 +1041,11 @@ export async function syncSocialPostsForConnection(
         // Jika thumbnail pada database sudah berstatus permanen R2 (/api/media/), gunakan URL permanen tersebut!
         // Hindari menimpanya dengan URL CDN sementara dari Meta API yang akan memicu re-mirroring redundant.
         if (prev.thumbnail_url && prev.thumbnail_url.startsWith('/api/media/')) {
-          finalThumbnailUrl = prev.thumbnail_url;
+          const r2Key = prev.thumbnail_url.replace(/^\/api\/media\//, '');
+          const existsInR2 = env.MEDIA_BUCKET ? await env.MEDIA_BUCKET.head(r2Key).catch(() => null) : true;
+          if (existsInR2 || !finalThumbnailUrl || finalThumbnailUrl.startsWith('/api/media/')) {
+            finalThumbnailUrl = prev.thumbnail_url;
+          }
         } else if ((!finalThumbnailUrl || !finalThumbnailUrl.trim()) && prev.thumbnail_url) {
           finalThumbnailUrl = prev.thumbnail_url;
         }
