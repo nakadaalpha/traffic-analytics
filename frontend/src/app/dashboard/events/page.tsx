@@ -23,6 +23,7 @@ import {
 import { resolveElementName, getBrandBadgeStyle } from '@/lib/elementNaming';
 import { useProject } from '@/context/ProjectContext';
 import { useAdaptiveSync } from '@/hooks/useAdaptiveSync';
+import { Badge, Button, Card, EmptyState, PageHeader } from '@/components/ui';
 
 interface ClickEventRow {
   id: string;
@@ -347,60 +348,51 @@ export default function EventsPage() {
   return (
     <div className="space-y-6">
       {/* Unified Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="w-8 h-8 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-900 flex items-center justify-center shrink-0">
-              <FileText className="w-4 h-4" />
-            </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900">
-              Event Logs Mentah (Raw Ingestion)
-            </h1>
-            {currentProject && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-zinc-100 text-zinc-700 border border-zinc-200">
-                <Building2 className="w-3 h-3 text-zinc-500" />
-                <span>{currentProject.name}</span>
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-zinc-500 leading-relaxed pl-10.5">
-            Riwayat 50 event klik terakhir untuk keperluan verifikasi dan debugging teknis.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
-          <button
-            type="button"
+      <PageHeader
+        title="Event Logs Mentah (Raw Ingestion)"
+        description="Riwayat 50 event klik terakhir untuk keperluan verifikasi dan debugging teknis."
+        badge={
+          currentProject ? (
+            <Badge variant="neutral" size="md">
+              <Building2 className="w-3 h-3 text-zinc-500" />
+              <span>{currentProject.name}</span>
+            </Badge>
+          ) : undefined
+        }
+        actions={
+          <Button
+            variant="primary"
+            size="md"
             onClick={fetchEvents}
-            disabled={loading}
-            className="h-9 px-3.5 text-xs bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium rounded-lg transition-all cursor-pointer flex items-center gap-1.5 shadow-xs active:scale-[0.98]"
+            isLoading={loading}
+            loadingText="Memuat..."
+            leftIcon={<RotateCw className="w-3.5 h-3.5" />}
             title="Segarkan data secara manual"
           >
-            <RotateCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>{loading ? 'Memuat...' : 'Segarkan Data'}</span>
-          </button>
-        </div>
-      </div>
+            Segarkan Data
+          </Button>
+        }
+      />
 
       {/* Table Container with Filter Toolbar */}
-      <div className="bg-white border border-zinc-200 rounded-xl shadow-sm overflow-hidden">
+      <Card padding="none" className="overflow-hidden">
         {/* Toolbar: Filter Kategori Tombol & Pencarian Instan */}
         <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-zinc-50/80 border-b border-zinc-200">
           <div className="flex flex-wrap items-center gap-2">
             {/* Filter Buttons */}
-            <div className="flex items-center bg-white border border-zinc-200 rounded-lg p-0.5 shadow-xs text-xs">
+            <div className="flex items-center bg-white border border-zinc-200 rounded-lg p-0.5 shadow-card text-xs">
               <button
                 type="button"
                 onClick={() => setCtaCategoryFilter('all')}
                 className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
                   ctaCategoryFilter === 'all'
-                    ? 'bg-zinc-900 text-white shadow-xs font-semibold'
+                    ? 'bg-zinc-900 text-white shadow-sm font-semibold'
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
                 <span>Semua Tombol</span>
                 <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                  className={`text-[10px] px-1.5 py-0.5 leading-none rounded-full ${
                     ctaCategoryFilter === 'all'
                       ? 'bg-zinc-800 text-zinc-200'
                       : 'bg-zinc-100 text-zinc-600'
@@ -415,14 +407,14 @@ export default function EventsPage() {
                 onClick={() => setCtaCategoryFilter('social')}
                 className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
                   ctaCategoryFilter === 'social'
-                    ? 'bg-zinc-900 text-white shadow-xs font-semibold'
+                    ? 'bg-zinc-900 text-white shadow-sm font-semibold'
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
                 <Share2 className="w-3 h-3" />
                 <span>Hanya Sosial Media</span>
                 <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                  className={`text-[10px] px-1.5 py-0.5 leading-none rounded-full ${
                     ctaCategoryFilter === 'social'
                       ? 'bg-zinc-800 text-zinc-200'
                       : 'bg-zinc-100 text-zinc-600'
@@ -434,7 +426,7 @@ export default function EventsPage() {
             </div>
 
             {/* Period Selector Dropdown */}
-            <div className="h-8 flex items-center gap-1.5 bg-white border border-zinc-200 rounded-lg px-2.5 shadow-xs text-xs">
+            <div className="h-8 flex items-center gap-1.5 bg-white border border-zinc-200 rounded-lg px-2.5 shadow-card text-xs">
               <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               <select
                 value={periodFilter}
@@ -463,7 +455,7 @@ export default function EventsPage() {
                   setCustomStartDate('');
                   setCustomEndDate('');
                 }}
-                className="px-2.5 py-1 text-xs text-zinc-600 hover:text-zinc-900 bg-white border border-zinc-200 rounded-md shadow-xs flex items-center gap-1 cursor-pointer transition-colors"
+                className="px-2.5 py-1 text-xs text-zinc-600 hover:text-zinc-900 bg-white border border-zinc-200 rounded-md shadow-card flex items-center gap-1 cursor-pointer transition-colors"
               >
                 <X className="w-3 h-3 text-zinc-400" />
                 <span>Reset Filter</span>
@@ -479,7 +471,7 @@ export default function EventsPage() {
               placeholder="Cari tombol, path, kota..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white border border-zinc-200 rounded-lg pl-8 pr-7 py-1 text-xs text-zinc-800 placeholder-zinc-400 focus:outline-none focus:border-zinc-400 shadow-xs"
+              className="w-full bg-white border border-zinc-200 rounded-lg pl-8 pr-7 py-1 text-xs text-zinc-800 placeholder-zinc-400 focus:outline-none focus:border-zinc-400 shadow-card"
             />
             {searchQuery && (
               <button
@@ -539,26 +531,25 @@ export default function EventsPage() {
             </p>
           </div>
         ) : filteredEvents.length === 0 ? (
-          <div className="py-12 px-4 text-center space-y-2">
-            <div className="w-10 h-10 rounded-full bg-zinc-100 flex items-center justify-center mx-auto text-zinc-400">
-              <Share2 className="w-5 h-5" />
-            </div>
-            <div className="text-sm font-semibold text-zinc-800">Tidak ada event yang cocok</div>
-            <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-              Tidak ada log klik yang memenuhi kriteria filter atau kata kunci pencarian &quot;{searchQuery}&quot;.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setCtaCategoryFilter('all');
-                setSearchQuery('');
-              }}
-              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-800 bg-white border border-zinc-200 rounded-md hover:bg-zinc-50 shadow-xs cursor-pointer"
-            >
-              <RotateCw className="w-3 h-3" />
-              <span>Kembalikan Semua Event</span>
-            </button>
-          </div>
+          <EmptyState
+            icon={<Share2 className="w-5 h-5" />}
+            title="Tidak ada event yang cocok"
+            description={`Tidak ada log klik yang memenuhi kriteria filter atau kata kunci pencarian "${searchQuery}".`}
+            className="m-4"
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setCtaCategoryFilter('all');
+                  setSearchQuery('');
+                }}
+                leftIcon={<RotateCw className="w-3 h-3" />}
+              >
+                Kembalikan Semua Event
+              </Button>
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs text-zinc-700">
@@ -628,7 +619,7 @@ export default function EventsPage() {
                               <span className="font-semibold text-zinc-900 text-xs">
                                 {resolved.displayName}
                               </span>
-                              <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
+                              <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
                                 Kustom
                               </span>
                             </div>
@@ -637,7 +628,7 @@ export default function EventsPage() {
                               <span className="font-semibold text-zinc-900 text-xs">
                                 {resolved.displayName}
                               </span>
-                              <span className={`text-[9px] px-1.5 py-0.2 rounded-full border font-medium flex items-center gap-1 ${brandBadge.pill}`}>
+                              <span className={`text-[9px] px-1.5 py-0.5 rounded-full border font-medium flex items-center gap-1 ${brandBadge.pill}`}>
                                 <span className={`w-1.5 h-1.5 rounded-full ${brandBadge.dot}`} />
                                 <span>Auto</span>
                               </span>
@@ -714,7 +705,7 @@ export default function EventsPage() {
             Menampilkan <strong className="text-zinc-800 font-semibold">{filteredEvents.length}</strong> dari {events.length} event
           </div>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

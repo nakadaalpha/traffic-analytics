@@ -5,6 +5,19 @@ import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { useProject } from '@/context/ProjectContext';
 import {
+  Badge,
+  Button,
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Input,
+  Modal,
+  PageHeader,
+  Select,
+  useToast,
+} from '@/components/ui';
+import {
   User as UserIcon,
   ShieldCheck,
   SlidersHorizontal,
@@ -27,10 +40,36 @@ import {
   Briefcase,
   Clock,
   ExternalLink,
-  X,
 } from 'lucide-react';
 
 type SettingsTab = 'profile' | 'security' | 'preferences' | 'privacy';
+
+interface FeedbackMessage {
+  type: 'success' | 'error';
+  text: string;
+}
+
+function FeedbackBanner({ feedback }: { feedback: FeedbackMessage | null }) {
+  if (!feedback) return null;
+  const isSuccess = feedback.type === 'success';
+  return (
+    <div
+      role={isSuccess ? 'status' : 'alert'}
+      className={`p-3 rounded-xl text-xs font-medium border flex items-center gap-2 ${
+        isSuccess
+          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          : 'bg-rose-50 border-rose-200 text-rose-700'
+      }`}
+    >
+      {isSuccess ? (
+        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" aria-hidden="true" />
+      ) : (
+        <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" aria-hidden="true" />
+      )}
+      <span>{feedback.text}</span>
+    </div>
+  );
+}
 
 const AVATAR_COLOR_MAP: Record<string, { label: string; bg: string; ring: string }> = {
   zinc: { label: 'Obsidian', bg: 'bg-zinc-900', ring: 'ring-zinc-900' },
@@ -52,6 +91,7 @@ const TIMEZONE_OPTIONS = [
 export default function SettingsPage() {
   const { user, login, refreshUser, logout } = useAuth();
   const { projects } = useProject();
+  const toast = useToast();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
 
@@ -120,12 +160,18 @@ export default function SettingsPage() {
       if (res.ok && json?.success && json?.data) {
         login({ token: json.token, user: { ...user, ...json.data } });
         setIdentityConfirmPassword('');
-        setProfileFeedback({ type: 'success', text: json.message || 'Profil berhasil diperbarui.' });
+        const msg = json.message || 'Profil berhasil diperbarui.';
+        setProfileFeedback({ type: 'success', text: msg });
+        toast.success(msg);
       } else {
-        setProfileFeedback({ type: 'error', text: json?.error || 'Gagal memperbarui profil.' });
+        const errText = json?.error || 'Gagal memperbarui profil.';
+        setProfileFeedback({ type: 'error', text: errText });
+        toast.error(errText);
       }
     } catch (err: any) {
-      setProfileFeedback({ type: 'error', text: err.message || 'Gagal terhubung ke server.' });
+      const errText = err.message || 'Gagal terhubung ke server.';
+      setProfileFeedback({ type: 'error', text: errText });
+      toast.error(errText);
     } finally {
       setProfileSaving(false);
     }
@@ -216,8 +262,11 @@ export default function SettingsPage() {
         setNewRecoveryCodes(json.recoveryCodes);
         setRegenPassword('');
         fetchRecoveryStatus();
+        toast.success('3 kode pemulihan baru berhasil dibuat. Segera simpan di tempat aman.');
       } else {
-        setRegenError(json?.error || 'Gagal membuat ulang kode pemulihan.');
+        const errText = json?.error || 'Gagal membuat ulang kode pemulihan.';
+        setRegenError(errText);
+        toast.error(errText);
       }
     } catch (err: any) {
       setRegenError(err.message || 'Gagal terhubung ke server.');
@@ -252,12 +301,16 @@ export default function SettingsPage() {
       });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success) {
-        setPwdFeedback({ type: 'success', text: json.message || 'Kata sandi berhasil diperbarui.' });
+        const msg = json.message || 'Kata sandi berhasil diperbarui.';
+        setPwdFeedback({ type: 'success', text: msg });
+        toast.success(msg);
         setCurrentPassword('');
         setNewPassword('');
         setConfirmPassword('');
       } else {
-        setPwdFeedback({ type: 'error', text: json?.error || 'Gagal memperbarui kata sandi.' });
+        const errText = json?.error || 'Gagal memperbarui kata sandi.';
+        setPwdFeedback({ type: 'error', text: errText });
+        toast.error(errText);
       }
     } catch (err: any) {
       setPwdFeedback({ type: 'error', text: err.message || 'Gagal terhubung ke server.' });
@@ -280,12 +333,13 @@ export default function SettingsPage() {
         if (json.token && user) {
           login({ token: json.token, user });
         }
-        setRevokeFeedback({
-          type: 'success',
-          text: json.message || 'Semua sesi di perangkat lain berhasil diputus.',
-        });
+        const msg = json.message || 'Semua sesi di perangkat lain berhasil diputus.';
+        setRevokeFeedback({ type: 'success', text: msg });
+        toast.success(msg);
       } else {
-        setRevokeFeedback({ type: 'error', text: json?.error || 'Gagal memutus sesi perangkat lain.' });
+        const errText = json?.error || 'Gagal memutus sesi perangkat lain.';
+        setRevokeFeedback({ type: 'error', text: errText });
+        toast.error(errText);
       }
     } catch (err: any) {
       setRevokeFeedback({ type: 'error', text: err.message || 'Gagal terhubung ke server.' });
@@ -334,9 +388,13 @@ export default function SettingsPage() {
         if (user) {
           login({ user: { ...user, preferences: json.data } });
         }
-        setPrefFeedback({ type: 'success', text: json.message || 'Preferensi kerja berhasil disimpan.' });
+        const msg = json.message || 'Preferensi kerja berhasil disimpan.';
+        setPrefFeedback({ type: 'success', text: msg });
+        toast.success(msg);
       } else {
-        setPrefFeedback({ type: 'error', text: json?.error || 'Gagal menyimpan preferensi.' });
+        const errText = json?.error || 'Gagal menyimpan preferensi.';
+        setPrefFeedback({ type: 'error', text: errText });
+        toast.error(errText);
       }
     } catch (err: any) {
       setPrefFeedback({ type: 'error', text: err.message || 'Gagal terhubung ke server.' });
@@ -362,17 +420,6 @@ export default function SettingsPage() {
     setIsDeleteModalOpen(true);
   };
 
-  useEffect(() => {
-    if (!isDeleteModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !deletingAccount) {
-        setIsDeleteModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isDeleteModalOpen, deletingAccount]);
-
   const handleExportAccountData = async () => {
     setExportingData(true);
     try {
@@ -389,6 +436,9 @@ export default function SettingsPage() {
         a.download = `firenalytics-account-data-${user?.username || 'user'}.json`;
         a.click();
         URL.revokeObjectURL(url);
+        toast.success('Arsip data akun (.json) berhasil diunduh.');
+      } else {
+        toast.error(json?.error || 'Gagal mengekspor data akun.');
       }
     } finally {
       setExportingData(false);
@@ -427,28 +477,26 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       {/* Page Title */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-zinc-900 tracking-tight">Profil User &amp; Pengaturan Akun</h1>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            Kelola identitas personal, keamanan sesi, kode darurat, preferensi analitik, dan privasi data Anda
-          </p>
-        </div>
-        <Link
-          href="/dashboard/projects"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 hover:text-zinc-900 bg-white border border-zinc-200 px-3 py-1.5 rounded-lg shadow-2xs transition-colors self-start sm:self-auto"
-        >
-          <Layers className="w-3.5 h-3.5 text-zinc-500" />
-          <span>Pengaturan Workspace &amp; API Keys</span>
-          <ExternalLink className="w-3 h-3 text-zinc-400" />
-        </Link>
-      </div>
+      <PageHeader
+        title="Profil User & Pengaturan Akun"
+        description="Kelola identitas personal, keamanan sesi, kode darurat, preferensi analitik, dan privasi data Anda"
+        actions={
+          <Link
+            href="/dashboard/projects"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium text-zinc-700 hover:text-zinc-900 bg-white border border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50 shadow-card transition-colors"
+          >
+            <Layers className="w-3.5 h-3.5 text-zinc-500" />
+            <span>Pengaturan Workspace &amp; API Keys</span>
+            <ExternalLink className="w-3 h-3 text-zinc-400" />
+          </Link>
+        }
+      />
 
       {/* User Identity Banner */}
-      <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-2xs flex items-center justify-between flex-wrap gap-4">
+      <Card padding="md" className="flex items-center justify-between flex-wrap gap-4">
         <div className="flex items-center gap-3.5">
           <div
-            className={`w-12 h-12 rounded-full ${currentAvatarTheme.bg} text-white font-bold text-lg flex items-center justify-center shrink-0 shadow-xs`}
+            className={`w-12 h-12 rounded-full ${currentAvatarTheme.bg} text-white font-bold text-lg flex items-center justify-center shrink-0 shadow-sm`}
           >
             {user?.username ? user.username.charAt(0).toUpperCase() : <UserIcon className="w-5 h-5" />}
           </div>
@@ -456,34 +504,28 @@ export default function SettingsPage() {
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-sm font-bold text-zinc-900">{user?.name || user?.username || 'Pengelola'}</h2>
               {user?.jobTitle && (
-                <span className="px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 border border-zinc-200 text-[10px] font-medium inline-flex items-center gap-1">
+                <Badge variant="neutral" size="sm" className="rounded-md">
                   <Briefcase className="w-2.5 h-2.5 text-zinc-500" />
                   {user.jobTitle}
-                </span>
+                </Badge>
               )}
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                  user?.emailVerified
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-amber-50 text-amber-700 border-amber-200'
-                }`}
-              >
+              <Badge variant={user?.emailVerified ? 'success' : 'warning'} size="sm" dot>
                 {user?.emailVerified ? 'Email Terverifikasi' : 'Belum Verifikasi Email'}
-              </span>
+              </Badge>
             </div>
             <p className="text-xs text-zinc-500 font-mono">
               @{user?.username} · {user?.email}
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-zinc-500 bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-lg">
+        <div className="flex items-center gap-2 text-[11px] text-zinc-500 bg-zinc-50 border border-zinc-200 px-3 py-1.5 rounded-xl">
           <Clock className="w-3.5 h-3.5 text-zinc-400" />
           <span>Zona Waktu: <strong className="text-zinc-800">{user?.timezone || 'Asia/Jakarta'}</strong></span>
         </div>
-      </div>
+      </Card>
 
       {/* Tab Navigation Bar */}
-      <div className="border-b border-zinc-200 flex items-center gap-1 overflow-x-auto">
+      <div role="tablist" aria-label="Kategori pengaturan akun" className="border-b border-zinc-200 flex items-center gap-1 overflow-x-auto">
         {[
           { id: 'profile' as const, label: 'Profil & Workspace', icon: UserIcon },
           { id: 'security' as const, label: 'Keamanan & Sesi', icon: ShieldCheck },
@@ -496,6 +538,8 @@ export default function SettingsPage() {
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               onClick={() => setActiveTab(tab.id)}
               className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                 isActive
@@ -513,98 +557,75 @@ export default function SettingsPage() {
       {/* TAB 1: PROFIL & WORKSPACE */}
       {activeTab === 'profile' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 bg-white border border-zinc-200 rounded-xl p-6 shadow-2xs space-y-5">
-            <div>
-              <h3 className="text-sm font-bold text-zinc-900">Informasi Identitas Personal</h3>
-              <p className="text-xs text-zinc-500 mt-0.5">
-                Informasi ini ditampilkan di dashboard kolaborasi tim Anda.
-              </p>
-            </div>
-
-            {profileFeedback && (
-              <div
-                className={`p-3 rounded-lg text-xs font-medium border flex items-center gap-2 ${
-                  profileFeedback.type === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-rose-50 border-rose-200 text-rose-700'
-                }`}
-              >
-                {profileFeedback.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                )}
-                <span>{profileFeedback.text}</span>
+          <Card padding="md" className="lg:col-span-2 space-y-5">
+            <CardHeader>
+              <div>
+                <CardTitle>Informasi Identitas Personal</CardTitle>
+                <CardDescription>
+                  Informasi ini ditampilkan di dashboard kolaborasi tim Anda.
+                </CardDescription>
               </div>
-            )}
+            </CardHeader>
+
+            <FeedbackBanner feedback={profileFeedback} />
 
             <form onSubmit={handleSaveProfile} autoComplete="off" className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Nama Lengkap</label>
-                  <input
-                    type="text"
-                    name="profile_display_name"
-                    autoComplete="off"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                    minLength={2}
-                    className="w-full bg-white border border-zinc-300 rounded-lg px-3.5 py-2 text-xs focus:outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Jabatan / Peran Tim</label>
-                  <input
-                    type="text"
-                    name="profile_job_title"
-                    autoComplete="off"
-                    value={jobTitle}
-                    onChange={(e) => setJobTitle(e.target.value)}
-                    placeholder="Contoh: Growth Lead, Sales Admin, Founder"
-                    className="w-full bg-white border border-zinc-300 rounded-lg px-3.5 py-2 text-xs focus:outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
-                  />
-                </div>
+                <Input
+                  label="Nama Lengkap"
+                  type="text"
+                  name="profile_display_name"
+                  autoComplete="off"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  minLength={2}
+                />
+                <Input
+                  label="Jabatan / Peran Tim"
+                  type="text"
+                  name="profile_job_title"
+                  autoComplete="off"
+                  value={jobTitle}
+                  onChange={(e) => setJobTitle(e.target.value)}
+                  placeholder="Contoh: Growth Lead, Sales Admin, Founder"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Username</label>
-                  <input
-                    type="text"
-                    name="profile_handle_edit"
-                    autoComplete="off"
-                    data-lpignore="true"
-                    data-1p-ignore="true"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-                    required
-                    minLength={3}
-                    className="w-full bg-white border border-zinc-300 rounded-lg px-3.5 py-2 text-xs font-mono focus:outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Alamat Email</label>
-                  <input
-                    type="email"
-                    name="profile_email_edit"
-                    autoComplete="off"
-                    data-lpignore="true"
-                    data-1p-ignore="true"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    className="w-full bg-white border border-zinc-300 rounded-lg px-3.5 py-2 text-xs font-mono focus:outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
-                  />
-                </div>
+                <Input
+                  label="Username"
+                  type="text"
+                  name="profile_handle_edit"
+                  autoComplete="off"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                  required
+                  minLength={3}
+                  className="font-mono text-xs"
+                />
+                <Input
+                  label="Alamat Email"
+                  type="email"
+                  name="profile_email_edit"
+                  autoComplete="off"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  className="font-mono text-xs"
+                />
               </div>
 
               {isIdentitySensitiveChanged && (
-                <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
                   <p className="text-[11px] font-semibold text-amber-800">
                     Konfirmasi Keamanan: Mengubah email atau username memerlukan kata sandi saat ini
                   </p>
-                  <input
+                  <Input
                     type="password"
                     name="identity_confirm_secret"
                     autoComplete="new-password"
@@ -614,36 +635,32 @@ export default function SettingsPage() {
                     onChange={(e) => setIdentityConfirmPassword(e.target.value)}
                     placeholder="Masukkan kata sandi saat ini..."
                     required
-                    className="w-full bg-white border border-amber-300 rounded-lg px-3.5 py-2 text-xs focus:outline-none focus:border-zinc-900"
+                    className="border-amber-300 text-xs"
                   />
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Zona Waktu Pelaporan</label>
-                  <select
-                    value={timezone}
-                    onChange={(e) => setTimezone(e.target.value)}
-                    className="w-full bg-white border border-zinc-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
-                  >
-                    {TIMEZONE_OPTIONS.map((tz) => (
-                      <option key={tz.value} value={tz.value}>
-                        {tz.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <Select
+                  label="Zona Waktu Pelaporan"
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  options={TIMEZONE_OPTIONS}
+                  className="text-xs"
+                />
 
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Warna Aksen Avatar Inisial</label>
-                  <div className="flex items-center gap-2 pt-1">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-zinc-700 leading-tight">
+                    Warna Aksen Avatar Inisial
+                  </label>
+                  <div className="flex items-center gap-2 pt-1.5">
                     {Object.entries(AVATAR_COLOR_MAP).map(([key, theme]) => (
                       <button
                         key={key}
                         type="button"
                         onClick={() => setAvatarColor(key)}
                         title={theme.label}
+                        aria-label={`Pilih warna ${theme.label}`}
                         className={`w-7 h-7 rounded-full ${theme.bg} transition-all cursor-pointer flex items-center justify-center ${
                           avatarColor === key ? `ring-2 ring-offset-2 ${theme.ring}` : 'opacity-75 hover:opacity-100'
                         }`}
@@ -656,66 +673,59 @@ export default function SettingsPage() {
               </div>
 
               <div className="pt-2">
-                <button
-                  type="submit"
-                  disabled={profileSaving}
-                  className="bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium text-xs px-5 py-2.5 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-2"
-                >
-                  {profileSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Simpan Perubahan Profil</span>
-                </button>
+                <Button type="submit" isLoading={profileSaving} loadingText="Menyimpan...">
+                  Simpan Perubahan Profil
+                </Button>
               </div>
             </form>
-          </div>
+          </Card>
 
           {/* Ringkasan Keanggotaan Workspace */}
-          <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-2xs space-y-4">
+          <Card padding="md" className="space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-1.5">
+              <CardTitle className="flex items-center gap-1.5">
                 <Layers className="w-4 h-4 text-zinc-600" />
                 <span>Akses Workspace</span>
-              </h3>
+              </CardTitle>
               <span className="text-[11px] font-mono text-zinc-500">
                 {(user?.workspaces || projects).length} proyek
               </span>
             </div>
-            <p className="text-[11px] text-zinc-500 leading-relaxed">
+            <CardDescription className="mt-0">
               Daftar workspace tempat akun Anda terdaftar beserta peran RBAC aktif.
-            </p>
+            </CardDescription>
             <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
               {(user?.workspaces || projects.map((p) => ({ id: p.id, name: p.name, role: p.role, isActive: p.isActive }))).map(
                 (ws) => (
                   <div
                     key={ws.id}
-                    className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/80 flex items-center justify-between gap-2"
+                    className="p-3 rounded-xl bg-zinc-50 border border-zinc-200/80 flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-zinc-900 truncate">{ws.name}</div>
                       <div className="text-[10px] font-mono text-zinc-400 truncate">{ws.id}</div>
                     </div>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase border shrink-0 ${
-                        ws.role === 'owner'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : ws.role === 'editor'
-                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                          : 'bg-zinc-100 text-zinc-600 border-zinc-200'
-                      }`}
+                    <Badge
+                      variant={
+                        ws.role === 'owner' ? 'success' : ws.role === 'editor' ? 'info' : 'neutral'
+                      }
+                      size="sm"
+                      className="uppercase shrink-0"
                     >
                       {ws.role}
-                    </span>
+                    </Badge>
                   </div>
                 )
               )}
             </div>
             <Link
               href="/dashboard/projects"
-              className="w-full border border-zinc-200 hover:bg-zinc-50 text-zinc-700 font-medium text-xs py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5"
+              className="w-full border border-zinc-200 hover:bg-zinc-50 hover:border-zinc-300 text-zinc-700 font-medium text-xs h-9 px-3 rounded-xl shadow-card transition-colors flex items-center justify-center gap-1.5"
             >
               <span>Kelola Semua Workspace</span>
               <ExternalLink className="w-3 h-3" />
             </Link>
-          </div>
+          </Card>
         </div>
       )}
 
@@ -723,72 +733,61 @@ export default function SettingsPage() {
       {activeTab === 'security' && (
         <div className="space-y-6">
           {/* Global Session Revocation & Audit Card */}
-          <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-2xs space-y-4">
-            <div className="flex items-start justify-between flex-wrap gap-3">
+          <Card padding="md" className="space-y-4">
+            <CardHeader>
               <div>
-                <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2">
                   <Globe className="w-4 h-4 text-zinc-700" />
                   <span>Tata Kelola Sesi &amp; Jejak Masuk</span>
-                </h3>
-                <p className="text-xs text-zinc-500 mt-0.5">
+                </CardTitle>
+                <CardDescription>
                   Pantau aktivitas masuk terakhir dan putuskan akses di seluruh perangkat lain kapan saja.
-                </p>
+                </CardDescription>
               </div>
-              <button
-                type="button"
+              <Button
                 onClick={handleRevokeOtherSessions}
-                disabled={revokingSessions}
-                className="bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium text-xs px-4 py-2 rounded-lg transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                isLoading={revokingSessions}
+                loadingText="Memutus sesi..."
+                leftIcon={<LogOut className="w-3.5 h-3.5" />}
+                size="sm"
               >
-                {revokingSessions ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
-                <span>Keluar dari Semua Perangkat Lain</span>
-              </button>
-            </div>
+                Keluar dari Semua Perangkat Lain
+              </Button>
+            </CardHeader>
 
-            {revokeFeedback && (
-              <div
-                className={`p-3 rounded-lg text-xs font-medium border flex items-center gap-2 ${
-                  revokeFeedback.type === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-rose-50 border-rose-200 text-rose-700'
-                }`}
-              >
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{revokeFeedback.text}</span>
-              </div>
-            )}
+            <FeedbackBanner feedback={revokeFeedback} />
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/80">
+              <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200/80">
                 <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Login Terakhir</div>
                 <div className="font-mono text-zinc-800 mt-1">
                   {user?.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString('id-ID') : 'Sesi saat ini'}
                 </div>
               </div>
-              <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/80">
+              <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200/80">
                 <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Subnet IP Tersamarkan</div>
                 <div className="font-mono text-zinc-800 mt-1">{user?.lastLoginIp || 'Anonim (UU PDP)'}</div>
               </div>
-              <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/80">
+              <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200/80">
                 <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Enkripsi Sandi</div>
                 <div className="font-mono text-zinc-800 mt-1">PBKDF2 SHA-256 (100k)</div>
               </div>
             </div>
-          </div>
+          </Card>
 
           {/* Backup Recovery Codes Management */}
-          <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-2xs space-y-4">
-            <div className="flex items-start justify-between flex-wrap gap-3">
-              <div className="space-y-1">
-                <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+          <Card padding="md" className="space-y-4">
+            <CardHeader>
+              <div>
+                <CardTitle className="flex items-center gap-2">
                   <KeyRound className="w-4 h-4 text-amber-600" />
                   <span>Kode Pemulihan Darurat (*Backup Recovery Codes*)</span>
-                </h3>
-                <p className="text-xs text-zinc-500 leading-relaxed max-w-xl">
+                </CardTitle>
+                <CardDescription className="max-w-xl">
                   Kode sekali pakai untuk memulihkan akun di <code className="font-mono text-zinc-700">/forgot-password</code> tanpa ketergantungan pada SMTP/email.
-                </p>
+                </CardDescription>
               </div>
-              <div className="px-3 py-1.5 rounded-lg bg-zinc-50 border border-zinc-200 text-xs font-medium text-zinc-700">
+              <div className="px-3 py-1.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs font-medium text-zinc-700 shrink-0">
                 {loadingRcStatus ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin inline" />
                 ) : (
@@ -800,7 +799,7 @@ export default function SettingsPage() {
                   </>
                 )}
               </div>
-            </div>
+            </CardHeader>
 
             {newRecoveryCodes && (
               <div className="p-4 rounded-xl bg-zinc-900 text-zinc-100 space-y-3 border border-zinc-800">
@@ -814,7 +813,7 @@ export default function SettingsPage() {
                   {newRecoveryCodes.map((code) => (
                     <div
                       key={code}
-                      className="px-3 py-2 rounded bg-zinc-800 border border-zinc-700 text-center tracking-wider font-semibold select-all"
+                      className="px-3 py-2 rounded-lg bg-zinc-800 border border-zinc-700 text-center tracking-wider font-semibold select-all"
                     >
                       {code}
                     </div>
@@ -826,6 +825,7 @@ export default function SettingsPage() {
                     onClick={() => {
                       navigator.clipboard.writeText(newRecoveryCodes.join('\n'));
                       setCopiedCodes(true);
+                      toast.success('Kode pemulihan berhasil disalin.');
                       setTimeout(() => setCopiedCodes(false), 2000);
                     }}
                     className="bg-zinc-800 hover:bg-zinc-700 text-white text-[11px] font-medium px-3 py-1.5 rounded-lg border border-zinc-700 flex items-center gap-1.5 cursor-pointer"
@@ -850,6 +850,7 @@ export default function SettingsPage() {
                       a.download = `firenalytics-recovery-${user?.username || 'account'}.txt`;
                       a.click();
                       URL.revokeObjectURL(url);
+                      toast.success('File kode pemulihan (.txt) diunduh.');
                     }}
                     className="bg-zinc-800 hover:bg-zinc-700 text-white text-[11px] font-medium px-3 py-1.5 rounded-lg border border-zinc-700 flex items-center gap-1.5 cursor-pointer"
                   >
@@ -860,15 +861,10 @@ export default function SettingsPage() {
               </div>
             )}
 
-            {regenError && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{regenError}</span>
-              </div>
-            )}
+            {regenError && <FeedbackBanner feedback={{ type: 'error', text: regenError }} />}
 
             <form onSubmit={handleRegenerateCodes} autoComplete="off" className="flex flex-col sm:flex-row gap-2.5 pt-1">
-              <input
+              <Input
                 type="password"
                 name="regen_recovery_secret"
                 autoComplete="new-password"
@@ -878,110 +874,92 @@ export default function SettingsPage() {
                 onChange={(e) => setRegenPassword(e.target.value)}
                 placeholder="Konfirmasi kata sandi saat ini untuk buat 3 kode baru..."
                 required
-                className="flex-1 bg-white border border-zinc-300 rounded-lg px-3.5 py-2 text-xs text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
+                wrapperClassName="flex-1"
+                className="text-xs h-9"
               />
-              <button
+              <Button
                 type="submit"
-                disabled={regenLoading || !regenPassword}
-                className="bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium text-xs px-4 py-2 rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                isLoading={regenLoading}
+                disabled={!regenPassword}
+                leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                size="md"
               >
-                {regenLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                <span>Buat Ulang 3 Kode Baru</span>
-              </button>
+                Buat Ulang 3 Kode Baru
+              </Button>
             </form>
-          </div>
+          </Card>
 
           {/* Change Password Card */}
-          <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-2xs space-y-4">
+          <Card padding="md" className="space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2">
                 <Lock className="w-4 h-4 text-zinc-700" />
                 <span>Ubah Kata Sandi</span>
-              </h3>
+              </CardTitle>
               {capsLockActive && (
-                <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded animate-pulse">
+                <Badge variant="warning" size="sm" className="animate-pulse">
                   ⇪ Caps Lock Aktif
-                </span>
+                </Badge>
               )}
             </div>
 
-            {pwdFeedback && (
-              <div
-                className={`p-3 rounded-lg text-xs font-medium border flex items-center gap-2 ${
-                  pwdFeedback.type === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-rose-50 border-rose-200 text-rose-700'
-                }`}
-              >
-                {pwdFeedback.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                )}
-                <span>{pwdFeedback.text}</span>
-              </div>
-            )}
+            <FeedbackBanner feedback={pwdFeedback} />
 
             <form onSubmit={handleChangePassword} autoComplete="off" className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1">Kata Sandi Saat Ini</label>
-                <div className="relative">
-                  <input
-                    type={showPasswords ? 'text' : 'password'}
-                    name="change_pwd_current"
-                    autoComplete="new-password"
-                    data-lpignore="true"
-                    data-1p-ignore="true"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    onKeyUp={handleKeyEvent}
-                    onKeyDown={handleKeyEvent}
-                    required
-                    className="w-full bg-white border border-zinc-300 rounded-lg px-3.5 py-2 text-xs pr-10 focus:outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
-                  />
+              <Input
+                label="Kata Sandi Saat Ini"
+                type={showPasswords ? 'text' : 'password'}
+                name="change_pwd_current"
+                autoComplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                onKeyUp={handleKeyEvent}
+                onKeyDown={handleKeyEvent}
+                required
+                className="text-xs"
+                rightElement={
                   <button
                     type="button"
                     onClick={() => setShowPasswords(!showPasswords)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                    aria-label={showPasswords ? 'Sembunyikan sandi' : 'Lihat sandi'}
+                    className="text-zinc-400 hover:text-zinc-700 cursor-pointer p-1"
                   >
                     {showPasswords ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
-                </div>
-              </div>
+                }
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Kata Sandi Baru</label>
-                  <input
-                    type={showPasswords ? 'text' : 'password'}
-                    name="change_pwd_new"
-                    autoComplete="new-password"
-                    data-lpignore="true"
-                    data-1p-ignore="true"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    onKeyUp={handleKeyEvent}
-                    onKeyDown={handleKeyEvent}
-                    required
-                    className="w-full bg-white border border-zinc-300 rounded-lg px-3.5 py-2 text-xs focus:outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Konfirmasi Sandi Baru</label>
-                  <input
-                    type={showPasswords ? 'text' : 'password'}
-                    name="change_pwd_confirm"
-                    autoComplete="new-password"
-                    data-lpignore="true"
-                    data-1p-ignore="true"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    onKeyUp={handleKeyEvent}
-                    onKeyDown={handleKeyEvent}
-                    required
-                    className="w-full bg-white border border-zinc-300 rounded-lg px-3.5 py-2 text-xs focus:outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900"
-                  />
-                </div>
+                <Input
+                  label="Kata Sandi Baru"
+                  type={showPasswords ? 'text' : 'password'}
+                  name="change_pwd_new"
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  onKeyUp={handleKeyEvent}
+                  onKeyDown={handleKeyEvent}
+                  required
+                  className="text-xs"
+                />
+                <Input
+                  label="Konfirmasi Sandi Baru"
+                  type={showPasswords ? 'text' : 'password'}
+                  name="change_pwd_confirm"
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  onKeyUp={handleKeyEvent}
+                  onKeyDown={handleKeyEvent}
+                  required
+                  className="text-xs"
+                />
               </div>
 
               {newPassword && (
@@ -1005,141 +983,112 @@ export default function SettingsPage() {
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={pwdLoading}
-                className="bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium text-xs px-4 py-2.5 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-2"
-              >
-                {pwdLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Simpan Kata Sandi Baru</span>
-              </button>
+              <Button type="submit" isLoading={pwdLoading} loadingText="Menyimpan...">
+                Simpan Kata Sandi Baru
+              </Button>
             </form>
-          </div>
+          </Card>
         </div>
       )}
 
       {/* TAB 3: PREFERENSI ANALITIK & CRM */}
       {activeTab === 'preferences' && (
-        <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-2xs space-y-5 max-w-3xl">
-          <div>
-            <h3 className="text-sm font-bold text-zinc-900">Preferensi Alur Kerja Analitik &amp; CRM</h3>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              Pengaturan tersimpan di database agar konsisten saat Anda masuk dari perangkat mana pun.
-            </p>
-          </div>
-
-          {prefFeedback && (
-            <div
-              className={`p-3 rounded-lg text-xs font-medium border flex items-center gap-2 ${
-                prefFeedback.type === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-rose-50 border-rose-200 text-rose-700'
-              }`}
-            >
-              {prefFeedback.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-              ) : (
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-              )}
-              <span>{prefFeedback.text}</span>
+        <Card padding="md" className="space-y-5 max-w-3xl">
+          <CardHeader>
+            <div>
+              <CardTitle>Preferensi Alur Kerja Analitik &amp; CRM</CardTitle>
+              <CardDescription>
+                Pengaturan tersimpan di database agar konsisten saat Anda masuk dari perangkat mana pun.
+              </CardDescription>
             </div>
-          )}
+          </CardHeader>
+
+          <FeedbackBanner feedback={prefFeedback} />
 
           <form onSubmit={handleSavePreferences} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Default Workspace Saat Login</label>
-                <select
-                  value={defaultProjectId}
-                  onChange={(e) => setDefaultProjectId(e.target.value)}
-                  className="w-full bg-white border border-zinc-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-zinc-900"
-                >
-                  <option value="">Otomatis (Workspace Terakhir / Pertama)</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <Select
+                label="Default Workspace Saat Login"
+                value={defaultProjectId}
+                onChange={(e) => setDefaultProjectId(e.target.value)}
+                options={[
+                  { value: '', label: 'Otomatis (Workspace Terakhir / Pertama)' },
+                  ...projects.map((p) => ({ value: p.id, label: p.name })),
+                ]}
+                className="text-xs"
+              />
 
-              <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Default Periode Analitik</label>
-                <select
-                  value={defaultPeriod}
-                  onChange={(e) => setDefaultPeriod(e.target.value as any)}
-                  className="w-full bg-white border border-zinc-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-zinc-900"
-                >
-                  <option value="7d">7 Hari Terakhir</option>
-                  <option value="30d">30 Hari Terakhir (Direkomendasikan)</option>
-                  <option value="90d">90 Hari Terakhir</option>
-                  <option value="all">Semua Waktu</option>
-                </select>
-              </div>
+              <Select
+                label="Default Periode Analitik"
+                value={defaultPeriod}
+                onChange={(e) => setDefaultPeriod(e.target.value as any)}
+                options={[
+                  { value: '7d', label: '7 Hari Terakhir' },
+                  { value: '30d', label: '30 Hari Terakhir (Direkomendasikan)' },
+                  { value: '90d', label: '90 Hari Terakhir' },
+                  { value: 'all', label: 'Semua Waktu' },
+                ]}
+                className="text-xs"
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Tampilan Default CRM Leads</label>
-                <select
-                  value={defaultLeadsView}
-                  onChange={(e) => setDefaultLeadsView(e.target.value as any)}
-                  className="w-full bg-white border border-zinc-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-zinc-900"
-                >
-                  <option value="kanban">Papan Pipeline Kanban</option>
-                  <option value="table">Tabel Kompak 5-Kolom</option>
-                </select>
-              </div>
+              <Select
+                label="Tampilan Default CRM Leads"
+                value={defaultLeadsView}
+                onChange={(e) => setDefaultLeadsView(e.target.value as any)}
+                options={[
+                  { value: 'kanban', label: 'Papan Pipeline Kanban' },
+                  { value: 'table', label: 'Tabel Kompak 5-Kolom' },
+                ]}
+                className="text-xs"
+              />
 
-              <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Mode Sinkronisasi Real-Time</label>
-                <select
-                  value={syncMode}
-                  onChange={(e) => setSyncMode(e.target.value as any)}
-                  className="w-full bg-white border border-zinc-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-zinc-900"
-                >
-                  <option value="realtime">Standar Real-Time (Interval 12d, HTTP 304)</option>
-                  <option value="saver">Mode Hemat Bandwidth (Interval 60d)</option>
-                </select>
-              </div>
+              <Select
+                label="Mode Sinkronisasi Real-Time"
+                value={syncMode}
+                onChange={(e) => setSyncMode(e.target.value as any)}
+                options={[
+                  { value: 'realtime', label: 'Standar Real-Time (Interval 12d, HTTP 304)' },
+                  { value: 'saver', label: 'Mode Hemat Bandwidth (Interval 60d)' },
+                ]}
+                className="text-xs"
+              />
             </div>
 
             <div className="pt-2">
-              <button
-                type="submit"
-                disabled={prefSaving}
-                className="bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium text-xs px-5 py-2.5 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-2"
-              >
-                {prefSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Simpan Preferensi</span>
-              </button>
+              <Button type="submit" isLoading={prefSaving} loadingText="Menyimpan...">
+                Simpan Preferensi
+              </Button>
             </div>
           </form>
-        </div>
+        </Card>
       )}
 
       {/* TAB 4: PRIVASI & ZONA BERBAHAYA */}
       {activeTab === 'privacy' && (
         <div className="space-y-6 max-w-3xl">
           {/* UU PDP / GDPR Data Portability Export */}
-          <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-2xs space-y-3">
-            <h3 className="text-sm font-bold text-zinc-900">Portabilitas Data Pribadi (UU PDP &amp; GDPR)</h3>
-            <p className="text-xs text-zinc-500 leading-relaxed">
+          <Card padding="md" className="space-y-3">
+            <CardTitle>Portabilitas Data Pribadi (UU PDP &amp; GDPR)</CardTitle>
+            <CardDescription>
               Sesuai regulasi UU PDP No. 27/2022 &amp; GDPR Pasal 20, Anda berhak mengunduh salinan lengkap data profil pribadi, preferensi, serta keanggotaan workspace akun Anda dalam format JSON.
-            </p>
-            <button
-              type="button"
-              onClick={handleExportAccountData}
-              disabled={exportingData}
-              className="border border-zinc-300 hover:bg-zinc-50 text-zinc-800 font-medium text-xs px-4 py-2 rounded-lg transition-colors inline-flex items-center gap-2 cursor-pointer"
-            >
-              {exportingData ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-              <span>Unduh Arsip Data Akun (.json)</span>
-            </button>
-          </div>
+            </CardDescription>
+            <div>
+              <Button
+                variant="outline"
+                onClick={handleExportAccountData}
+                isLoading={exportingData}
+                loadingText="Menyiapkan arsip..."
+                leftIcon={<Download className="w-3.5 h-3.5" />}
+              >
+                Unduh Arsip Data Akun (.json)
+              </Button>
+            </div>
+          </Card>
 
           {/* Account Deletion Danger Zone (Pola GitHub/Vercel Confirmation Modal) */}
-          <div className="bg-rose-50/40 border border-rose-200 rounded-xl p-6 space-y-4">
+          <Card variant="danger" padding="md">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <h3 className="text-sm font-bold text-rose-900 flex items-center gap-2">
@@ -1150,120 +1099,103 @@ export default function SettingsPage() {
                   Penghapusan akun bersifat permanen dan akan menghapus token sesi serta kode pemulihan Anda. Demi menjaga data tim lain, akun tidak dapat dihapus apabila Anda masih menjadi pemilik workspace yang memiliki anggota tim aktif.
                 </p>
               </div>
-              <button
-                type="button"
+              <Button
+                variant="danger"
                 onClick={openDeleteModal}
-                className="bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs px-4 py-2.5 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-2 shrink-0 self-start sm:self-center"
+                leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                className="shrink-0 self-start sm:self-center"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Hapus Akun Saya...</span>
-              </button>
+                Hapus Akun Saya...
+              </Button>
             </div>
-          </div>
+          </Card>
         </div>
       )}
 
       {/* Confirmation Modal untuk Hapus Akun Permanen (Mencegah Browser Password Manager Autofill) */}
-      {isDeleteModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-2xs flex items-center justify-center p-4"
-          onClick={() => {
-            if (!deletingAccount) setIsDeleteModalOpen(false);
-          }}
-        >
-          <div
-            className="bg-white border border-zinc-200 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="p-2 rounded-lg bg-rose-100 text-rose-600">
-                  <AlertTriangle className="w-4 h-4" />
-                </span>
-                <div>
-                  <h3 className="text-sm font-bold text-zinc-900">Konfirmasi Penghapusan Akun</h3>
-                  <p className="text-[11px] text-zinc-500">Tindakan ini permanen dan tidak dapat dibatalkan</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => !deletingAccount && setIsDeleteModalOpen(false)}
-                className="text-zinc-400 hover:text-zinc-700 p-1 rounded-md cursor-pointer"
-                aria-label="Tutup modal konfirmasi"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <Modal
+        isOpen={isDeleteModalOpen}
+        onClose={() => {
+          if (!deletingAccount) setIsDeleteModalOpen(false);
+        }}
+        closeOnBackdrop={!deletingAccount}
+        closeOnEsc={!deletingAccount}
+        hideCloseButton={deletingAccount}
+        size="md"
+        title={
+          <span className="flex items-center gap-2.5">
+            <span className="p-1.5 rounded-lg bg-rose-100 text-rose-600 inline-flex">
+              <AlertTriangle className="w-4 h-4" />
+            </span>
+            <span>Konfirmasi Penghapusan Akun</span>
+          </span>
+        }
+        description="Tindakan ini permanen dan tidak dapat dibatalkan"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              disabled={deletingAccount}
+              onClick={() => setIsDeleteModalOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="delete-account-form"
+              variant="danger"
+              isLoading={deletingAccount}
+              loadingText="Menghapus..."
+              disabled={
+                !deletePasswordConfirm ||
+                deleteUsernameConfirm.trim().toLowerCase() !== (user?.username || '').toLowerCase()
+              }
+              leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+            >
+              Hapus Permanen
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {deleteError && <FeedbackBanner feedback={{ type: 'error', text: deleteError }} />}
 
-            {deleteError && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                <span>{deleteError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleDeleteAccount} autoComplete="off" className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-800 mb-1">
+          <form id="delete-account-form" onSubmit={handleDeleteAccount} autoComplete="off" className="space-y-3.5">
+            <Input
+              label={
+                <>
                   Ketik Username Anda (<span className="font-mono text-rose-700">{user?.username}</span>)
-                </label>
-                <input
-                  type="text"
-                  name="danger_confirm_handle"
-                  autoComplete="off"
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  value={deleteUsernameConfirm}
-                  onChange={(e) => setDeleteUsernameConfirm(e.target.value)}
-                  placeholder={user?.username || 'username'}
-                  autoFocus
-                  required
-                  className="w-full bg-white border border-zinc-300 rounded-lg px-3.5 py-2 text-xs font-mono focus:outline-none focus:border-rose-600 focus:ring-1 focus:ring-rose-600"
-                />
-              </div>
+                </>
+              }
+              type="text"
+              name="danger_confirm_handle"
+              autoComplete="off"
+              data-lpignore="true"
+              data-1p-ignore="true"
+              value={deleteUsernameConfirm}
+              onChange={(e) => setDeleteUsernameConfirm(e.target.value)}
+              placeholder={user?.username || 'username'}
+              autoFocus
+              required
+              className="font-mono text-xs focus:border-rose-600 focus:ring-rose-500/15"
+            />
 
-              <div>
-                <label className="block text-xs font-semibold text-zinc-800 mb-1">Kata Sandi Saat Ini</label>
-                <input
-                  type="password"
-                  name="danger_confirm_secret"
-                  autoComplete="new-password"
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  value={deletePasswordConfirm}
-                  onChange={(e) => setDeletePasswordConfirm(e.target.value)}
-                  placeholder="Masukkan kata sandi saat ini..."
-                  required
-                  className="w-full bg-white border border-zinc-300 rounded-lg px-3.5 py-2 text-xs focus:outline-none focus:border-rose-600 focus:ring-1 focus:ring-rose-600"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  disabled={deletingAccount}
-                  onClick={() => setIsDeleteModalOpen(false)}
-                  className="border border-zinc-200 hover:bg-zinc-50 text-zinc-700 font-medium text-xs px-4 py-2 rounded-lg transition-colors cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    deletingAccount ||
-                    !deletePasswordConfirm ||
-                    deleteUsernameConfirm.trim().toLowerCase() !== (user?.username || '').toLowerCase()
-                  }
-                  className="bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white font-semibold text-xs px-4 py-2 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-2"
-                >
-                  {deletingAccount ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                  <span>Hapus Permanen</span>
-                </button>
-              </div>
-            </form>
-          </div>
+            <Input
+              label="Kata Sandi Saat Ini"
+              type="password"
+              name="danger_confirm_secret"
+              autoComplete="new-password"
+              data-lpignore="true"
+              data-1p-ignore="true"
+              value={deletePasswordConfirm}
+              onChange={(e) => setDeletePasswordConfirm(e.target.value)}
+              placeholder="Masukkan kata sandi saat ini..."
+              required
+              className="text-xs focus:border-rose-600 focus:ring-rose-500/15"
+            />
+          </form>
         </div>
-      )}
+      </Modal>
     </div>
   );
 }

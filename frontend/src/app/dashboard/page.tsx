@@ -23,6 +23,7 @@ import { resolveElementName } from '@/lib/elementNaming';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
 import { useAdaptiveSync } from '@/hooks/useAdaptiveSync';
+import { Badge, Button, PageHeader } from '@/components/ui';
 
 export default function DashboardOverviewPage() {
   const { currentProject, projects } = useProject();
@@ -178,58 +179,51 @@ export default function DashboardOverviewPage() {
   return (
     <div className="space-y-6">
       {/* Top Banner / Welcome */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="w-8 h-8 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-900 flex items-center justify-center shrink-0">
-              <BarChart3 className="w-4 h-4" />
+      <PageHeader
+        title="Ringkasan Eksekutif Bisnis"
+        description="Pusat komando terpadu untuk memantau konversi website, pertumbuhan audiens media sosial, dan prospek leads bisnis Anda."
+        badge={
+          currentProject ? (
+            <Badge variant="neutral" size="md">
+              <Building2 className="w-3 h-3 text-zinc-500" />
+              <span>{currentProject.name}</span>
+            </Badge>
+          ) : undefined
+        }
+        actions={
+          <>
+            {/* Global Period Selector */}
+            <div className="h-9 flex items-center gap-2 bg-white border border-zinc-200 rounded-xl px-3 shadow-card">
+              <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <select
+                value={periodFilter}
+                onChange={(e) => setPeriodFilter(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-zinc-800 focus:outline-none cursor-pointer pr-1"
+                title="Filter rentang waktu analitik eksekutif"
+              >
+                <option value="7d">7 Hari Terakhir</option>
+                <option value="30d">30 Hari Terakhir</option>
+                <option value="this_month">Bulan Ini</option>
+                <option value="last_month">Bulan Lalu</option>
+                <option value="all">Semua Waktu</option>
+                <option value="custom">Kustom Rentang...</option>
+              </select>
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900">
-              Ringkasan Eksekutif Bisnis
-            </h1>
-            {currentProject && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-zinc-100 text-zinc-700 border border-zinc-200">
-                <Building2 className="w-3 h-3 text-zinc-500" />
-                <span>{currentProject.name}</span>
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-zinc-500 leading-relaxed pl-10.5">
-            Pusat komando terpadu untuk memantau konversi website, pertumbuhan audiens media sosial, dan prospek leads bisnis Anda.
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-          {/* Global Period Selector */}
-          <div className="h-9 flex items-center gap-2 bg-white border border-zinc-200 rounded-lg px-3 shadow-xs">
-            <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-            <select
-              value={periodFilter}
-              onChange={(e) => setPeriodFilter(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-zinc-800 focus:outline-none cursor-pointer pr-1"
-              title="Filter rentang waktu analitik eksekutif"
+            <Button
+              variant="primary"
+              size="md"
+              onClick={fetchProjectData}
+              isLoading={loading}
+              loadingText="Memuat..."
+              leftIcon={<RotateCw className="w-3.5 h-3.5" />}
+              title="Segarkan data secara manual"
             >
-              <option value="7d">7 Hari Terakhir</option>
-              <option value="30d">30 Hari Terakhir</option>
-              <option value="this_month">Bulan Ini</option>
-              <option value="last_month">Bulan Lalu</option>
-              <option value="all">Semua Waktu</option>
-              <option value="custom">Kustom Rentang...</option>
-            </select>
-          </div>
-
-          <button
-            type="button"
-            onClick={fetchProjectData}
-            disabled={loading}
-            className="h-9 px-3.5 text-xs bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium rounded-lg transition-all cursor-pointer flex items-center gap-1.5 shadow-xs active:scale-[0.98]"
-            title="Segarkan data secara manual"
-          >
-            <RotateCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>{loading ? 'Memuat...' : 'Segarkan Data'}</span>
-          </button>
-        </div>
-      </div>
+              Segarkan Data
+            </Button>
+          </>
+        }
+      />
 
       {/* Strip Rentang Tanggal Kustom */}
       {periodFilter === 'custom' && (
@@ -268,9 +262,9 @@ export default function DashboardOverviewPage() {
 
       {/* Smart Banner jika Workspace belum terhubung ke Website (Social/Leads Mode) */}
       {currentProject && (!currentProject.allowedOrigins || currentProject.allowedOrigins.length === 0) ? (
-        <div className="bg-gradient-to-r from-emerald-50/80 via-teal-50/50 to-blue-50/60 border border-emerald-200/80 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
+        <div className="bg-gradient-to-r from-emerald-50/80 via-teal-50/50 to-blue-50/60 border border-emerald-200/80 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-card">
           <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs mt-0.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-card mt-0.5">
               <Share2 className="w-4 h-4" />
             </div>
             <div className="space-y-1">
@@ -313,9 +307,9 @@ export default function DashboardOverviewPage() {
       ) : (
         /* Empty State Banner jika Workspace Web belum ada event */
         !loading && metrics.length === 0 && events.length === 0 && (
-          <div className="bg-gradient-to-r from-blue-50/70 via-indigo-50/50 to-zinc-50 border border-blue-100 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-2xs">
+          <div className="bg-gradient-to-r from-blue-50/70 via-indigo-50/50 to-zinc-50 border border-blue-100 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-card">
             <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs mt-0.5">
+              <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-card mt-0.5">
                 <MousePointerClick className="w-4 h-4" />
               </div>
               <div className="space-y-1">
@@ -329,7 +323,7 @@ export default function DashboardOverviewPage() {
             </div>
             <Link
               href="/dashboard/projects"
-              className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0 transition-all shadow-xs cursor-pointer inline-flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0 transition-all shadow-card cursor-pointer inline-flex items-center gap-1.5"
             >
               <span>Panduan Pasang Tracker</span>
             </Link>
@@ -340,7 +334,7 @@ export default function DashboardOverviewPage() {
       {/* 4-Pillar Executive Cockpit Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Pilar 1: Konversi Web (Klik CTA) */}
-        <div className="bg-white border border-zinc-200/80 rounded-2xl p-4 sm:p-5 shadow-xs hover:border-zinc-300 transition-all flex flex-col justify-between group">
+        <div className="bg-white border border-zinc-200/80 rounded-2xl p-4 sm:p-5 shadow-card hover:border-zinc-300 transition-all flex flex-col justify-between group">
           <div className="space-y-2">
             <div className="flex items-center justify-between text-zinc-500">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Konversi Web (CTA)</span>
@@ -374,7 +368,7 @@ export default function DashboardOverviewPage() {
         </div>
 
         {/* Pilar 2: Audiens Media Sosial */}
-        <div className="bg-white border border-zinc-200/80 rounded-2xl p-4 sm:p-5 shadow-xs hover:border-zinc-300 transition-all flex flex-col justify-between group">
+        <div className="bg-white border border-zinc-200/80 rounded-2xl p-4 sm:p-5 shadow-card hover:border-zinc-300 transition-all flex flex-col justify-between group">
           <div className="space-y-2">
             <div className="flex items-center justify-between text-zinc-500">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Audiens Sosmed</span>
@@ -404,7 +398,7 @@ export default function DashboardOverviewPage() {
         </div>
 
         {/* Pilar 3: Prospek Masuk (Leads) */}
-        <div className="bg-white border border-zinc-200/80 rounded-2xl p-4 sm:p-5 shadow-xs hover:border-zinc-300 transition-all flex flex-col justify-between group">
+        <div className="bg-white border border-zinc-200/80 rounded-2xl p-4 sm:p-5 shadow-card hover:border-zinc-300 transition-all flex flex-col justify-between group">
           <div className="space-y-2">
             <div className="flex items-center justify-between text-zinc-500">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Prospek Masuk (Leads)</span>
@@ -434,7 +428,7 @@ export default function DashboardOverviewPage() {
         </div>
 
         {/* Pilar 4: Estimasi Pipeline Deal */}
-        <div className="bg-white border border-zinc-200/80 rounded-2xl p-4 sm:p-5 shadow-xs hover:border-zinc-300 transition-all flex flex-col justify-between group">
+        <div className="bg-white border border-zinc-200/80 rounded-2xl p-4 sm:p-5 shadow-card hover:border-zinc-300 transition-all flex flex-col justify-between group">
           <div className="space-y-2">
             <div className="flex items-center justify-between text-zinc-500">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Nilai Pipeline Deal</span>

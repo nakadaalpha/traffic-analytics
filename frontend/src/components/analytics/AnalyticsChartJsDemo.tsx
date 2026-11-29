@@ -766,12 +766,12 @@ export default function AnalyticsChartJsDemo({
                 onClick={() => setCtaFilter('all')}
                 className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
                   ctaFilter === 'all'
-                    ? 'bg-white text-zinc-900 shadow-xs border border-zinc-200/60 font-semibold'
+                    ? 'bg-white text-zinc-900 shadow-card border border-zinc-200/60 font-semibold'
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
                 <span>Semua</span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-zinc-200/60 text-zinc-700">
+                <span className="text-[10px] px-1.5 py-0.5 leading-none rounded-full bg-zinc-200/60 text-zinc-700">
                   {metrics.length}
                 </span>
               </button>
@@ -780,13 +780,13 @@ export default function AnalyticsChartJsDemo({
                 onClick={() => setCtaFilter('social')}
                 className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
                   ctaFilter === 'social'
-                    ? 'bg-white text-zinc-900 shadow-xs border border-zinc-200/60 font-semibold'
+                    ? 'bg-white text-zinc-900 shadow-card border border-zinc-200/60 font-semibold'
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
                 <Share2 className="w-3 h-3 text-zinc-600" />
                 <span>Hanya Sosmed</span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-zinc-200/60 text-zinc-700">
+                <span className="text-[10px] px-1.5 py-0.5 leading-none rounded-full bg-zinc-200/60 text-zinc-700">
                   {socialCtaCount}
                 </span>
               </button>
@@ -795,7 +795,7 @@ export default function AnalyticsChartJsDemo({
             {/* Sort & Limit Controls */}
             <div className="flex items-center gap-2">
               {/* Dropdown Sorting */}
-              <div className="flex items-center gap-1 bg-white border border-zinc-200 rounded-lg px-2 py-1 text-xs shadow-xs">
+              <div className="flex items-center gap-1 bg-white border border-zinc-200 rounded-lg px-2 py-1 text-xs shadow-card">
                 <ArrowDownUp className="w-3 h-3 text-zinc-400 shrink-0" />
                 <select
                   value={ctaSort}
@@ -816,7 +816,7 @@ export default function AnalyticsChartJsDemo({
                   onClick={() => setCtaLimit(5)}
                   className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                     ctaLimit === 5
-                      ? 'bg-white text-zinc-900 shadow-xs font-semibold'
+                      ? 'bg-white text-zinc-900 shadow-card font-semibold'
                       : 'text-zinc-600 hover:text-zinc-900'
                   }`}
                 >
@@ -827,7 +827,7 @@ export default function AnalyticsChartJsDemo({
                   onClick={() => setCtaLimit(10)}
                   className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                     ctaLimit === 10
-                      ? 'bg-white text-zinc-900 shadow-xs font-semibold'
+                      ? 'bg-white text-zinc-900 shadow-card font-semibold'
                       : 'text-zinc-600 hover:text-zinc-900'
                   }`}
                 >
@@ -838,7 +838,7 @@ export default function AnalyticsChartJsDemo({
                   onClick={() => setCtaLimit('all')}
                   className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                     ctaLimit === 'all'
-                      ? 'bg-white text-zinc-900 shadow-xs font-semibold'
+                      ? 'bg-white text-zinc-900 shadow-card font-semibold'
                       : 'text-zinc-600 hover:text-zinc-900'
                   }`}
                 >
@@ -866,7 +866,7 @@ export default function AnalyticsChartJsDemo({
                 <button
                   type="button"
                   onClick={() => setCtaFilter('all')}
-                  className="mt-3 px-3 py-1 text-xs font-medium text-zinc-800 bg-white border border-zinc-200 rounded-md hover:bg-zinc-50 cursor-pointer shadow-xs"
+                  className="mt-3 px-3 py-1 text-xs font-medium text-zinc-800 bg-white border border-zinc-200 rounded-md hover:bg-zinc-50 cursor-pointer shadow-card"
                 >
                   Tampilkan Semua Tombol
                 </button>

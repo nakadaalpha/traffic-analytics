@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCommandPalette } from '@/context/CommandPaletteContext';
 import { useProject } from '@/context/ProjectContext';
+import { Badge, EmptyState } from '@/components/ui';
 import {
   Search,
   Command,
@@ -255,11 +256,14 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-zinc-950/40 backdrop-blur-xs animate-in fade-in duration-150"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Pencarian cepat perintah dan navigasi"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-zinc-950/45 backdrop-blur-sm animate-ui-fade-in"
       onClick={closeCommandPalette}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl bg-white border border-zinc-200 shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95 duration-150"
+        className="w-full max-w-2xl rounded-2xl bg-white border border-zinc-200 shadow-modal overflow-hidden flex flex-col max-h-[80vh] animate-ui-scale-in"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
@@ -291,11 +295,13 @@ export function CommandPalette() {
         {/* Action List Area */}
         <div ref={listRef} className="flex-1 overflow-y-auto p-2 divide-y divide-zinc-50">
           {filteredItems.length === 0 ? (
-            <div className="py-12 text-center">
-              <Search className="w-8 h-8 text-zinc-300 mx-auto mb-2" />
-              <div className="text-sm font-semibold text-zinc-700">Tidak ada aksi yang cocok</div>
-              <div className="text-xs text-zinc-400 mt-1">Coba gunakan kata kunci lain seperti &quot;leads&quot;, &quot;social&quot;, atau &quot;workspace&quot;</div>
-            </div>
+            <EmptyState
+              compact
+              icon={<Search className="w-5 h-5" />}
+              title="Tidak ada aksi yang cocok"
+              description='Coba gunakan kata kunci lain seperti "leads", "social", atau "workspace".'
+              className="m-2"
+            />
           ) : (
             filteredItems.map((item, index) => {
               const isSelected = index === selectedIndex;
@@ -320,7 +326,7 @@ export function CommandPalette() {
                     <div
                       className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors ${
                         isSelected
-                          ? 'bg-white border-zinc-300 text-zinc-900 shadow-2xs'
+                          ? 'bg-white border-zinc-300 text-zinc-900 shadow-card'
                           : 'bg-zinc-100 border-zinc-200/80 text-zinc-500'
                       }`}
                     >
@@ -332,19 +338,19 @@ export function CommandPalette() {
                         <span className="text-xs font-semibold truncate text-zinc-900">
                           {item.title}
                         </span>
-                        <span className="text-[10px] font-medium text-zinc-400 bg-zinc-100 px-1.5 py-0.2 rounded border border-zinc-200/60 shrink-0">
+                        <Badge variant="neutral" size="sm" className="text-[10px] shrink-0">
                           {item.category}
-                        </span>
+                        </Badge>
                         {item.isActive && (
-                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200 shrink-0 flex items-center gap-1">
+                          <Badge variant="success" size="sm" className="text-[10px] font-bold shrink-0">
                             <Check className="w-2.5 h-2.5" />
                             Aktif
-                          </span>
+                          </Badge>
                         )}
                         {item.badge && !item.isActive && (
-                          <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-200 shrink-0">
+                          <Badge variant="info" size="sm" className="text-[10px] font-bold shrink-0">
                             {item.badge}
-                          </span>
+                          </Badge>
                         )}
                       </div>
                       <div className="text-[11px] text-zinc-500 truncate mt-0.5">

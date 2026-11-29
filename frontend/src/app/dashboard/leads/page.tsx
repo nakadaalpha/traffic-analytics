@@ -50,6 +50,14 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { useProject } from "@/context/ProjectContext";
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  Modal,
+  PageHeader,
+  useToast,
+} from "@/components/ui";
 
 // Helper format angka rupiah dengan pemisah ribuan
 const formatRupiahDisplay = (val: string | number | undefined) => {
@@ -1005,7 +1013,7 @@ function LeadTablePaginationBar({
                 onNavigateTop?.();
               }
             }}
-            className="text-xs font-semibold px-2 py-1 rounded-md border border-zinc-200 bg-white text-zinc-800 hover:border-zinc-300 focus:outline-none focus:ring-1 focus:ring-zinc-900 cursor-pointer shadow-2xs transition-colors"
+            className="text-xs font-semibold px-2 py-1 rounded-md border border-zinc-200 bg-white text-zinc-800 hover:border-zinc-300 focus:outline-none focus:ring-1 focus:ring-zinc-900 cursor-pointer shadow-card transition-colors"
           >
             <option value={10}>10</option>
             <option value={25}>25</option>
@@ -1027,7 +1035,7 @@ function LeadTablePaginationBar({
               }
             }}
             disabled={currentPage <= 1}
-            className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-medium flex items-center gap-1 shadow-2xs cursor-pointer"
+            className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-medium flex items-center gap-1 shadow-card cursor-pointer"
             title="Halaman Sebelumnya"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
@@ -1047,7 +1055,7 @@ function LeadTablePaginationBar({
               }
             }}
             disabled={currentPage >= totalPages}
-            className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-medium flex items-center gap-1 shadow-2xs cursor-pointer"
+            className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-medium flex items-center gap-1 shadow-card cursor-pointer"
             title="Halaman Berikutnya"
           >
             <span className="hidden sm:inline">Berikutnya</span>
@@ -1061,6 +1069,9 @@ function LeadTablePaginationBar({
 
 export default function LeadsPage() {
   const { currentProject } = useProject();
+  const toast = useToast();
+  const [pendingDeleteLeadId, setPendingDeleteLeadId] = useState<string | null>(null);
+  const [isDeletingLead, setIsDeletingLead] = useState(false);
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
   const tableScrollContainerRef = useRef<HTMLDivElement>(null);
@@ -1204,19 +1215,28 @@ export default function LeadsPage() {
   const [addAttribution, setAddAttribution] = useState("");
   const [submittingAdd, setSubmittingAdd] = useState(false);
 
-  // Notification State
-  const [notification, setNotification] = useState<{
-    type: "success" | "error";
-    message: string;
-  } | null>(null);
-
   const showNotification = useCallback(
     (type: "success" | "error", message: string) => {
-      setNotification({ type, message });
-      setTimeout(() => setNotification(null), 4500);
+      if (type === "success") {
+        toast.success(message);
+      } else {
+        toast.error(message);
+      }
     },
-    [],
+    [toast],
   );
+
+  // Keyboard ESC handler untuk menutup modal detail prospek
+  useEffect(() => {
+    if (!selectedLead) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedLead(null);
+      }
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  }, [selectedLead]);
 
   // Sync selected lead CRM form fields
   useEffect(() => {
@@ -1504,12 +1524,17 @@ export default function LeadsPage() {
     }
   };
 
-  // Delete Lead
-  const handleDeleteLead = async (leadId: string) => {
-    if (!confirm("Apakah Anda yakin ingin menghapus data prospek ini?")) return;
+  // Delete Lead (via ConfirmDialog)
+  const handleDeleteLead = (leadId: string) => {
+    setPendingDeleteLeadId(leadId);
+  };
+
+  const confirmDeleteLead = async () => {
+    if (!pendingDeleteLeadId) return;
 
     try {
-      const res = await fetch(`/api/composio/leads/${leadId}`, {
+      setIsDeletingLead(true);
+      const res = await fetch(`/api/composio/leads/${pendingDeleteLeadId}`, {
         method: "DELETE",
         credentials: "include",
       });
@@ -1517,13 +1542,16 @@ export default function LeadsPage() {
 
       if (data.success) {
         showNotification("success", "Lead berhasil dihapus");
-        setLeads((prev) => prev.filter((l) => l.id !== leadId));
-        if (selectedLead?.id === leadId) setSelectedLead(null);
+        setLeads((prev) => prev.filter((l) => l.id !== pendingDeleteLeadId));
+        if (selectedLead?.id === pendingDeleteLeadId) setSelectedLead(null);
+        setPendingDeleteLeadId(null);
       } else {
         showNotification("error", data.error || "Gagal menghapus lead");
       }
     } catch {
       showNotification("error", "Gangguan saat menghubungi server");
+    } finally {
+      setIsDeletingLead(false);
     }
   };
 
@@ -1531,7 +1559,7 @@ export default function LeadsPage() {
   const handleCreateManualLead = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!addSenderId.trim()) {
-      alert("Mohon masukkan nomor HP, username, atau email pengirim.");
+      toast.error("Mohon masukkan nomor HP, username, atau email pengirim.");
       return;
     }
 
@@ -2147,7 +2175,7 @@ export default function LeadsPage() {
   const handleExportCsv = () => {
     const targetData = filteredLeads.length > 0 ? filteredLeads : leads;
     if (targetData.length === 0) {
-      alert("Tidak ada data leads untuk diekspor.");
+      toast.warning("Tidak ada data leads untuk diekspor.");
       return;
     }
 
@@ -2289,13 +2317,13 @@ export default function LeadsPage() {
           {/* Left Section: View Mode Switcher + Modular Filter Dropdown Pills */}
         <div className="flex items-center gap-2 flex-wrap">
           {/* View Mode Segmented Switcher (Kanban | Tabel) */}
-          <div className="flex items-center p-0.5 rounded-lg border border-zinc-200 bg-zinc-100 text-xs shadow-2xs shrink-0">
+          <div className="flex items-center p-0.5 rounded-lg border border-zinc-200 bg-zinc-100 text-xs shadow-card shrink-0">
             <button
               type="button"
               onClick={() => setViewMode("kanban")}
               className={`px-2.5 py-1.5 rounded-md font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                 viewMode === "kanban"
-                  ? "bg-white text-zinc-900 shadow-xs font-semibold"
+                  ? "bg-white text-zinc-900 shadow-card font-semibold"
                   : "text-zinc-500 hover:text-zinc-900"
               }`}
               title="Tampilan Papan Kanban"
@@ -2308,7 +2336,7 @@ export default function LeadsPage() {
               onClick={() => setViewMode("table")}
               className={`px-2.5 py-1.5 rounded-md font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                 viewMode === "table"
-                  ? "bg-white text-zinc-900 shadow-xs font-semibold"
+                  ? "bg-white text-zinc-900 shadow-card font-semibold"
                   : "text-zinc-500 hover:text-zinc-900"
               }`}
               title="Tampilan Daftar Tabel"
@@ -2326,7 +2354,7 @@ export default function LeadsPage() {
             <select
               value={selectedPlatform}
               onChange={(e) => setSelectedPlatform(e.target.value)}
-              className={`appearance-none pl-8 pr-7 py-1.5 text-xs rounded-lg border cursor-pointer shadow-2xs transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-900 ${
+              className={`appearance-none pl-8 pr-7 py-1.5 text-xs rounded-lg border cursor-pointer shadow-card transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-900 ${
                 selectedPlatform !== "all"
                   ? "border-zinc-900 bg-zinc-50 text-zinc-900 font-semibold"
                   : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 font-medium"
@@ -2350,7 +2378,7 @@ export default function LeadsPage() {
             <select
               value={selectedConnectionId}
               onChange={(e) => setSelectedConnectionId(e.target.value)}
-              className={`appearance-none pl-8 pr-7 py-1.5 text-xs rounded-lg border cursor-pointer shadow-2xs transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-900 max-w-[240px] truncate ${
+              className={`appearance-none pl-8 pr-7 py-1.5 text-xs rounded-lg border cursor-pointer shadow-card transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-900 max-w-[240px] truncate ${
                 selectedConnectionId !== "all"
                   ? "border-zinc-900 bg-zinc-50 text-zinc-900 font-semibold"
                   : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 font-medium"
@@ -2376,7 +2404,7 @@ export default function LeadsPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className={`appearance-none pl-8 pr-7 py-1.5 text-xs rounded-lg border cursor-pointer shadow-2xs transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-900 ${
+              className={`appearance-none pl-8 pr-7 py-1.5 text-xs rounded-lg border cursor-pointer shadow-card transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-900 ${
                 statusFilter !== "all"
                   ? "border-zinc-900 bg-zinc-50 text-zinc-900 font-semibold"
                   : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 font-medium"
@@ -2400,7 +2428,7 @@ export default function LeadsPage() {
             <select
               value={periodFilter}
               onChange={(e) => setPeriodFilter(e.target.value)}
-              className={`appearance-none pl-8 pr-7 py-1.5 text-xs rounded-lg border cursor-pointer shadow-2xs transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-900 ${
+              className={`appearance-none pl-8 pr-7 py-1.5 text-xs rounded-lg border cursor-pointer shadow-card transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-900 ${
                 periodFilter !== "all"
                   ? "border-zinc-900 bg-zinc-50 text-zinc-900 font-semibold"
                   : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 font-medium"
@@ -2423,7 +2451,7 @@ export default function LeadsPage() {
             <button
               type="button"
               onClick={() => setFilterDueToday((prev) => !prev)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs border flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs border flex items-center gap-1.5 transition-colors cursor-pointer shadow-card ${
                 filterDueToday
                   ? "bg-amber-500 border-amber-600 text-white font-semibold"
                   : "bg-white border-amber-200 text-amber-700 hover:bg-amber-50 font-medium"
@@ -2433,7 +2461,7 @@ export default function LeadsPage() {
               <Clock className="w-3.5 h-3.5" />
               <span>Jatuh Tempo</span>
               <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                   filterDueToday
                     ? "bg-white/20 text-white"
                     : "bg-amber-100 text-amber-800"
@@ -2449,7 +2477,7 @@ export default function LeadsPage() {
             <button
               type="button"
               onClick={() => setFilterSlaCritical((prev) => !prev)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs border flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs border flex items-center gap-1.5 transition-colors cursor-pointer shadow-card ${
                 filterSlaCritical
                   ? "bg-rose-600 border-rose-700 text-white font-semibold"
                   : "bg-white border-rose-200 text-rose-700 hover:bg-rose-50 font-medium"
@@ -2459,7 +2487,7 @@ export default function LeadsPage() {
               <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
               <span>SLA Kritis</span>
               <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                   filterSlaCritical
                     ? "bg-white/20 text-white"
                     : "bg-rose-100 text-rose-800"
@@ -2496,7 +2524,7 @@ export default function LeadsPage() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Cari nama, handle, atau pesan..."
-            className="w-full h-8 pl-8 pr-7 text-xs rounded-lg border border-zinc-200 bg-zinc-50/50 hover:bg-zinc-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-zinc-900 focus:border-zinc-900 transition-colors shadow-2xs text-zinc-800 placeholder-zinc-400"
+            className="w-full h-8 pl-8 pr-7 text-xs rounded-lg border border-zinc-200 bg-zinc-50/50 hover:bg-zinc-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-zinc-900 focus:border-zinc-900 transition-colors shadow-card text-zinc-800 placeholder-zinc-400"
           />
           {searchQuery && (
             <button
@@ -2707,87 +2735,64 @@ export default function LeadsPage() {
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Toast Notification */}
-      {notification && (
-        <div
-          className={`fixed top-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs font-medium transition-all ${
-            notification.type === "success"
-              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-              : "bg-red-50 text-red-800 border-red-200"
-          }`}
-        >
-          {notification.type === "success" ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
-          )}
-          <span>{notification.message}</span>
-        </div>
-      )}
-
       {/* Header Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <h1 className="text-xl font-bold text-zinc-900 tracking-tight">
-              Leads & Pesan Masuk
-            </h1>
+      <PageHeader
+        title="Leads & Pesan Masuk"
+        description="Pelacakan prospek dan pesan privat otomatis dari WhatsApp Business, Instagram DM, Facebook Messenger, dan Gmail."
+        badge={
+          <div className="flex items-center gap-2 flex-wrap">
             {currentProject && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-zinc-100 text-zinc-700 border border-zinc-200">
+              <Badge variant="neutral" size="sm" className="rounded-md">
                 <Layers className="w-3 h-3 text-zinc-500" />
                 {currentProject.name}
-              </span>
+              </Badge>
             )}
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+            <Badge variant="info" size="sm" className="rounded-md font-semibold">
               Omni-Channel Inbox
-            </span>
+            </Badge>
           </div>
-          <p className="text-xs text-zinc-500">
-            Pelacakan prospek dan pesan privat otomatis dari WhatsApp Business,
-            Instagram DM, Facebook Messenger, dan Gmail.
-          </p>
-        </div>
+        }
+        actions={
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleSyncLeads}
+              isLoading={isSyncing}
+              loadingText="Menyinkronkan..."
+              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+            >
+              Sinkronkan Leads
+            </Button>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            type="button"
-            onClick={handleSyncLeads}
-            disabled={isSyncing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-60 cursor-pointer active:scale-[0.98]"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`}
-            />
-            <span>{isSyncing ? "Menyinkronkan..." : "Sinkronkan Leads"}</span>
-          </button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsAddModalOpen(true)}
+              leftIcon={<Plus className="w-3.5 h-3.5 text-zinc-500" />}
+            >
+              Tambah Prospek
+            </Button>
 
-          <button
-            type="button"
-            onClick={() => setIsAddModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium shadow-xs transition-colors cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5 text-zinc-500" />
-            <span>Tambah Prospek</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={leads.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
-            title="Ekspor CSV"
-          >
-            <Download className="w-3.5 h-3.5 text-zinc-500" />
-            <span>Ekspor CSV</span>
-          </button>
-        </div>
-      </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={leads.length === 0}
+              leftIcon={<Download className="w-3.5 h-3.5 text-zinc-500" />}
+              title="Ekspor CSV"
+            >
+              Ekspor CSV
+            </Button>
+          </>
+        }
+      />
 
       {/* Prioritas Follow-up Hari Ini Alert Banner */}
       {((stats.followUpDueToday || 0) > 0 || filterDueToday) && (
-        <div className="bg-gradient-to-r from-amber-50 via-amber-50 to-orange-50 border border-amber-200/90 rounded-xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+        <div className="bg-gradient-to-r from-amber-50 via-amber-50 to-orange-50 border border-amber-200/90 rounded-xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-card">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-card">
               <Clock className="w-4 h-4" />
             </div>
             <div>
@@ -2796,7 +2801,7 @@ export default function LeadsPage() {
                   Prioritas Follow-up Hari Ini: {stats.followUpDueToday || 0}{" "}
                   Prospek Menunggu Respon
                 </h4>
-                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-200 text-amber-900 uppercase tracking-wide">
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-200 text-amber-900 uppercase tracking-wide">
                   Action Required
                 </span>
               </div>
@@ -2810,7 +2815,7 @@ export default function LeadsPage() {
           <button
             type="button"
             onClick={() => setFilterDueToday((prev) => !prev)}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 shadow-xs ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 shadow-card ${
               filterDueToday
                 ? "bg-zinc-900 text-white hover:bg-zinc-800"
                 : "bg-amber-600 hover:bg-amber-700 text-white"
@@ -2831,7 +2836,7 @@ export default function LeadsPage() {
           className={`p-4 rounded-xl border shadow-sm cursor-pointer transition-all ${
             !hasActiveFilters
               ? "bg-blue-50/30 border-blue-200 ring-2 ring-blue-200/70"
-              : "bg-white border-zinc-200 hover:border-blue-300 hover:shadow-xs"
+              : "bg-white border-zinc-200 hover:border-blue-300 hover:shadow-card"
           }`}
           title="Klik untuk tampilkan seluruh prospek tanpa filter"
         >
@@ -2867,7 +2872,7 @@ export default function LeadsPage() {
           className={`p-4 rounded-xl border shadow-sm cursor-pointer transition-all ${
             filterNewToday
               ? "bg-emerald-50/50 border-emerald-300 ring-2 ring-emerald-300/80"
-              : "bg-white border-zinc-200 hover:border-emerald-300 hover:shadow-xs"
+              : "bg-white border-zinc-200 hover:border-emerald-300 hover:shadow-card"
           }`}
           title="Klik untuk menyaring prospek baru yang masuk 24 jam terakhir"
         >
@@ -2894,7 +2899,7 @@ export default function LeadsPage() {
           className={`p-4 rounded-xl border shadow-sm cursor-pointer transition-all ${
             filterDueToday
               ? "bg-amber-50/60 border-amber-300 ring-2 ring-amber-300/80"
-              : "bg-white border-zinc-200 hover:border-amber-300 hover:shadow-xs"
+              : "bg-white border-zinc-200 hover:border-amber-300 hover:shadow-card"
           }`}
           title="Klik untuk filter tugas follow-up hari ini"
         >
@@ -2930,7 +2935,7 @@ export default function LeadsPage() {
           className={`p-4 rounded-xl border shadow-sm cursor-pointer transition-all ${
             statusFilter === "CONVERTED"
               ? "bg-emerald-50/60 border-emerald-300 ring-2 ring-emerald-300/80"
-              : "bg-white border-zinc-200 hover:border-emerald-300 hover:shadow-xs"
+              : "bg-white border-zinc-200 hover:border-emerald-300 hover:shadow-card"
           }`}
           title="Klik untuk menyaring prospek berstatus Deal / Won (Closing)"
         >
@@ -2963,7 +2968,7 @@ export default function LeadsPage() {
           className={`p-4 rounded-xl border shadow-sm cursor-pointer transition-all ${
             filterQualifiedOnly
               ? "bg-purple-50/60 border-purple-300 ring-2 ring-purple-300/80"
-              : "bg-white border-zinc-200 hover:border-purple-300 hover:shadow-xs"
+              : "bg-white border-zinc-200 hover:border-purple-300 hover:shadow-card"
           }`}
           title="Klik untuk menyaring prospek potensial (Kualifikasi, Negosiasi, Deal)"
         >
@@ -3035,18 +3040,18 @@ export default function LeadsPage() {
                   if (targetLeadId)
                     handleStatusChange(targetLeadId, col.status);
                 }}
-                className={`w-[308px] shrink-0 bg-zinc-50/95 border rounded-2xl flex flex-col h-[720px] shadow-xs transition-all duration-200 border-t-4 ${statusMeta.accentBorder} ${
+                className={`w-[308px] shrink-0 bg-zinc-50/95 border rounded-2xl flex flex-col h-[720px] shadow-card transition-all duration-200 border-t-4 ${statusMeta.accentBorder} ${
                   dragOverCol === col.status
                     ? statusMeta.dropZoneClass
                     : "border-zinc-200/90 hover:border-zinc-300"
                 }`}
               >
                 {/* Sticky Column Header with Metrics & Fast Add */}
-                <div className="sticky top-0 bg-zinc-50/98 backdrop-blur-md z-30 px-3.5 pt-3.5 pb-2.5 border-b border-zinc-200/90 shrink-0 rounded-t-2xl shadow-2xs">
+                <div className="sticky top-0 bg-zinc-50/98 backdrop-blur-md z-30 px-3.5 pt-3.5 pb-2.5 border-b border-zinc-200/90 shrink-0 rounded-t-2xl shadow-card">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span
-                        className={`w-2.5 h-2.5 rounded-full ${statusMeta.dotClass} shadow-xs`}
+                        className={`w-2.5 h-2.5 rounded-full ${statusMeta.dotClass} shadow-card`}
                       />
                       <div>
                         <h3 className="text-xs font-bold text-zinc-900">
@@ -3125,7 +3130,7 @@ export default function LeadsPage() {
                             setDraggedLeadId(null);
                             setDragOverCol(null);
                           }}
-                          className={`group relative bg-white rounded-xl border p-3.5 shadow-xs hover:shadow-lg hover:-translate-y-1 hover:scale-[1.015] hover:z-20 transform-gpu backface-hidden transition-all duration-200 ease-out space-y-2.5 text-xs cursor-grab active:cursor-grabbing ${
+                          className={`group relative bg-white rounded-xl border p-3.5 shadow-card hover:shadow-lg hover:-translate-y-1 hover:scale-[1.015] hover:z-20 transform-gpu backface-hidden transition-all duration-200 ease-out space-y-2.5 text-xs cursor-grab active:cursor-grabbing ${
                             draggedLeadId === lead.id
                               ? "opacity-40 scale-[0.98]"
                               : ""
@@ -3141,14 +3146,14 @@ export default function LeadsPage() {
                               {/* Avatar Circle with initials */}
                               <div className="relative shrink-0">
                                 <div
-                                  className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-[11px] border shadow-2xs ${getAvatarColor(
+                                  className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-[11px] border shadow-card ${getAvatarColor(
                                     primaryHandle,
                                   )}`}
                                 >
                                   {getInitials(primaryHandle)}
                                 </div>
                                 {/* Platform Icon Badge on Avatar Corner */}
-                                <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-white shadow-xs border border-zinc-100 flex items-center justify-center">
+                                <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-white shadow-card border border-zinc-100 flex items-center justify-center">
                                   <div className="scale-75 origin-center">
                                     {platMeta.icon}
                                   </div>
@@ -3182,7 +3187,7 @@ export default function LeadsPage() {
                                   )}
                                   {hotLead && (
                                     <span
-                                      className="px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-orange-100 text-orange-800 border border-orange-200 inline-flex items-center gap-0.5 shadow-2xs shrink-0"
+                                      className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-orange-100 text-orange-800 border border-orange-200 inline-flex items-center gap-0.5 shadow-card shrink-0"
                                       title="Prospek berpotensi transaksi tinggi (Hot Lead)"
                                     >
                                       <Flame className="w-2.5 h-2.5 text-orange-600" />
@@ -3203,7 +3208,7 @@ export default function LeadsPage() {
                                 {slaMeta && (
                                   <div className="mt-0.5">
                                     <span
-                                      className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[9px] border ${slaMeta.badgeClass}`}
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] border ${slaMeta.badgeClass}`}
                                       title={slaMeta.fullText}
                                     >
                                       <span
@@ -3216,7 +3221,7 @@ export default function LeadsPage() {
                                 {lead.recipientHandle && (
                                   <div className="flex items-center gap-1 mt-0.5">
                                     <span
-                                      className="inline-flex items-center gap-0.5 text-[9px] text-zinc-500 bg-zinc-100 px-1.5 py-0.2 rounded border border-zinc-200/60 font-mono truncate max-w-[130px]"
+                                      className="inline-flex items-center gap-0.5 text-[9px] text-zinc-500 bg-zinc-100 px-1.5 py-0.5 rounded border border-zinc-200/60 font-mono truncate max-w-[130px]"
                                       title={`Diterima via akun: ${lead.recipientHandle}${lead.recipientLabel ? ` (${lead.recipientLabel})` : ""}`}
                                     >
                                       <span className="text-zinc-400">ke</span> {lead.recipientHandle}
@@ -3412,7 +3417,7 @@ export default function LeadsPage() {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={() => handleOpenChat(lead)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-zinc-900 hover:bg-zinc-800 text-white transition-colors shadow-2xs cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-zinc-900 hover:bg-zinc-800 text-white transition-colors shadow-card cursor-pointer"
                                 title={`Buka Chat DM ${platMeta.name}`}
                               >
                                 <span>Chat</span>
@@ -3517,7 +3522,7 @@ export default function LeadsPage() {
                           <div className="flex items-center gap-2.5 min-w-0">
                             {/* Platform Avatar */}
                             <div className="relative shrink-0">
-                              <div className="p-1.5 rounded-lg border border-zinc-200 bg-white shadow-2xs">
+                              <div className="p-1.5 rounded-lg border border-zinc-200 bg-white shadow-card">
                                 {platMeta.icon}
                               </div>
                               {lead.unread && (
@@ -3549,14 +3554,14 @@ export default function LeadsPage() {
                                 )}
 
                                 <span
-                                  className={`text-[9.5px] px-1.5 py-0.2 rounded border font-medium whitespace-nowrap shrink-0 ${platMeta.badgeClass}`}
+                                  className={`text-[9.5px] px-1.5 py-0.5 rounded border font-medium whitespace-nowrap shrink-0 ${platMeta.badgeClass}`}
                                 >
                                   {platMeta.name}
                                 </span>
 
                                 {hotLead && (
                                   <span
-                                    className="text-[9px] px-1 py-0.2 rounded font-bold bg-orange-100 text-orange-800 border border-orange-200 inline-flex items-center gap-0.5 shadow-2xs whitespace-nowrap shrink-0"
+                                    className="text-[9px] px-1 py-0.5 rounded font-bold bg-orange-100 text-orange-800 border border-orange-200 inline-flex items-center gap-0.5 shadow-card whitespace-nowrap shrink-0"
                                     title="Prospek berpotensi transaksi tinggi (Hot Lead)"
                                   >
                                     <Flame className="w-2.5 h-2.5 text-orange-600" />
@@ -3578,7 +3583,7 @@ export default function LeadsPage() {
                                 {lead.recipientHandle && (slaMeta || lead.sourceAttribution) && <span>•</span>}
                                 {slaMeta && (
                                   <span
-                                    className={`px-1 py-0.2 rounded border inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 text-[9px] ${slaMeta.badgeClass}`}
+                                    className={`px-1 py-0.5 rounded border inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 text-[9px] ${slaMeta.badgeClass}`}
                                     title={slaMeta.fullText}
                                   >
                                     <span className={`w-1 h-1 rounded-full ${slaMeta.dotClass} ${slaMeta.isCritical ? "animate-ping" : ""}`} />
@@ -3661,7 +3666,7 @@ export default function LeadsPage() {
                                   e.target.value as LeadStatus,
                                 )
                               }
-                              className={`text-[11px] font-semibold rounded-lg pl-2 pr-5 py-1 border cursor-pointer focus:outline-none transition-colors appearance-none w-full shadow-2xs ${statusMeta.badgeClass}`}
+                              className={`text-[11px] font-semibold rounded-lg pl-2 pr-5 py-1 border cursor-pointer focus:outline-none transition-colors appearance-none w-full shadow-card ${statusMeta.badgeClass}`}
                             >
                               <option value="NEW">Baru</option>
                               <option value="CONTACTED">Dihubungi</option>
@@ -3690,7 +3695,7 @@ export default function LeadsPage() {
                         <td className="py-2.5 px-4 align-middle whitespace-nowrap text-xs">
                           {Number(lead.dealValue) > 0 ? (
                             <div>
-                              <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 text-[11px] shadow-2xs">
+                              <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 text-[11px] shadow-card">
                                 Rp {Number(lead.dealValue).toLocaleString("id-ID")}
                               </span>
                               {lead.nextFollowUpAt && (
@@ -3708,7 +3713,7 @@ export default function LeadsPage() {
                               const isToday = fDate.toDateString() === now.toDateString();
                               return (
                                 <span
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium shadow-2xs ${
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium shadow-card ${
                                     isOverdue
                                       ? "bg-red-50 text-red-700 border-red-200 font-semibold"
                                       : isToday
@@ -3736,7 +3741,7 @@ export default function LeadsPage() {
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={() => handleOpenChat(lead)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white transition-colors shadow-2xs cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white transition-colors shadow-card cursor-pointer"
                               title={`Buka Chat di ${platMeta.name}`}
                             >
                               <span>Chat</span>
@@ -3747,7 +3752,7 @@ export default function LeadsPage() {
                             <button
                               type="button"
                               onClick={() => setSelectedLead(lead)}
-                              className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium transition-colors shadow-2xs cursor-pointer"
+                              className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium transition-colors shadow-card cursor-pointer"
                               title="Buka Detail Prospek"
                             >
                               Detail
@@ -3792,7 +3797,7 @@ export default function LeadsPage() {
 
       {/* Floating Action Bar untuk Bulk Selection (Pilar D) */}
       {selectedLeadIds.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-zinc-900 text-white rounded-2xl shadow-2xl border border-zinc-800 px-4 py-2.5 flex items-center gap-3 animate-in slide-in-from-bottom-5 duration-200 backdrop-blur-md">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-zinc-900 text-white rounded-2xl shadow-modal border border-zinc-800 px-4 py-2.5 flex items-center gap-3 animate-ui-slide-up backdrop-blur-md">
           <div className="flex items-center gap-2 pr-3 border-r border-zinc-700/80 text-xs font-semibold">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span>{selectedLeadIds.size} Terpilih</span>
@@ -3848,8 +3853,16 @@ export default function LeadsPage() {
 
       {/* Detail Modal & CRM Sales Activity Timeline */}
       {selectedLead && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/40 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-2xl rounded-2xl border border-zinc-200 shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/45 backdrop-blur-sm animate-ui-fade-in"
+          onClick={() => setSelectedLead(null)}
+        >
+          <div
+            className="bg-white w-full max-w-2xl rounded-2xl border border-zinc-200 shadow-modal overflow-hidden animate-ui-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
             {/* Header */}
             <div className="p-5 border-b border-zinc-200 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -3864,14 +3877,14 @@ export default function LeadsPage() {
                         selectedLead.externalSenderId}
                     </h3>
                     {isHotLead(selectedLead) && (
-                      <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-orange-100 text-orange-800 border border-orange-200 inline-flex items-center gap-0.5 shadow-2xs">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-100 text-orange-800 border border-orange-200 inline-flex items-center gap-0.5 shadow-card">
                         <Flame className="w-2.5 h-2.5 text-orange-600" />
                         <span>Hot Lead</span>
                       </span>
                     )}
                     {getLeadSlaMeta(selectedLead) && (
                       <span
-                        className={`px-1.5 py-0.2 rounded text-[10px] border inline-flex items-center gap-1 ${
+                        className={`px-1.5 py-0.5 rounded text-[10px] border inline-flex items-center gap-1 ${
                           getLeadSlaMeta(selectedLead)!.badgeClass
                         }`}
                       >
@@ -3935,7 +3948,7 @@ export default function LeadsPage() {
 
             <div className="p-5 space-y-4 max-h-[78vh] overflow-y-auto text-xs">
               {/* CARD 1 & 2: Percakapan & Balas Chat Langsung (Unified Conversation Thread & Quick Reply Console) */}
-              <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden shadow-2xs">
+              <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden shadow-card">
                 {/* Header Percakapan */}
                 <div className="p-3.5 bg-zinc-50/90 border-b border-zinc-200 flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center gap-2">
@@ -4012,7 +4025,7 @@ export default function LeadsPage() {
                 <div className="p-4 space-y-3.5 bg-zinc-50/40">
                   {/* Context Guard Banner: Muncul jika pertanyaan awal belum tersimpan di CRM */}
                   {!selectedLeadHasInquiry ? (
-                    <div className="p-3 rounded-lg bg-amber-50/90 border border-amber-200 text-amber-900 space-y-2 shadow-2xs">
+                    <div className="p-3 rounded-lg bg-amber-50/90 border border-amber-200 text-amber-900 space-y-2 shadow-card">
                       <div className="flex items-start gap-2.5">
                         <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                         <div className="flex-1 min-w-0">
@@ -4029,7 +4042,7 @@ export default function LeadsPage() {
                           href={getChatLink(selectedLead)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-medium text-[11px] transition-colors cursor-pointer shadow-2xs"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-medium text-[11px] transition-colors cursor-pointer shadow-card"
                         >
                           <ExternalLink className="w-3 h-3 text-white" />
                           <span>Buka Riwayat Lengkap di {selectedLeadPlatMeta?.name} ↗</span>
@@ -4092,7 +4105,7 @@ export default function LeadsPage() {
                             <div className={`flex items-center gap-1.5 text-[10px] text-zinc-400 ${isOut ? 'justify-end' : 'justify-start'}`}>
                               {isOut ? (
                                 <>
-                                  <span className="px-1.5 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200 font-medium text-[9px]">
+                                  <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-medium text-[9px]">
                                     {msg.apiSent ? 'via API' : 'Outreach Tim'}
                                   </span>
                                   <span>•</span>
@@ -4119,8 +4132,8 @@ export default function LeadsPage() {
                             <div
                               className={`p-3 rounded-xl text-xs leading-relaxed whitespace-pre-wrap ${
                                 isOut
-                                  ? 'bg-zinc-900 text-white border border-zinc-800 shadow-2xs rounded-tr-xs'
-                                  : 'bg-white text-zinc-800 border border-zinc-200/90 shadow-2xs rounded-tl-xs'
+                                  ? 'bg-zinc-900 text-white border border-zinc-800 shadow-card rounded-tr-xs'
+                                  : 'bg-white text-zinc-800 border border-zinc-200/90 shadow-card rounded-tl-xs'
                               }`}
                             >
                               {msg.text}
@@ -4156,7 +4169,7 @@ export default function LeadsPage() {
                       key={tmpl.label}
                       type="button"
                       onClick={() => setReplyMessage(tmpl.text)}
-                      className="text-[10px] px-2 py-0.5 rounded-md bg-white hover:bg-zinc-100 text-zinc-700 border border-zinc-200 transition-colors cursor-pointer shadow-2xs"
+                      className="text-[10px] px-2 py-0.5 rounded-md bg-white hover:bg-zinc-100 text-zinc-700 border border-zinc-200 transition-colors cursor-pointer shadow-card"
                     >
                       {tmpl.label}
                     </button>
@@ -4212,7 +4225,7 @@ export default function LeadsPage() {
                         type="button"
                         disabled={isSendingReply || !replyMessage.trim()}
                         onClick={() => handleSendReply(false)}
-                        className="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer shadow-xs"
+                        className="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer shadow-card"
                         title={`Buka aplikasi ${selectedLeadPlatMeta?.name || 'resmi'} dengan pesan otomatis terisi dan catat status kontak ke CRM`}
                       >
                         <ExternalLink className="w-3 h-3 text-zinc-300" />
@@ -4223,7 +4236,7 @@ export default function LeadsPage() {
                         type="button"
                         disabled={isSendingReply || !replyMessage.trim()}
                         onClick={() => handleSendReply(true)}
-                        className="px-3 py-1.5 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                        className="px-3 py-1.5 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer shadow-card"
                         title="Kirim pesan langsung ke inbox pelanggan menggunakan API integrasi"
                       >
                         <Send className="w-3 h-3 text-zinc-500" />
@@ -4544,7 +4557,7 @@ export default function LeadsPage() {
                     href={getProfileLink(selectedLead)!}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-zinc-700 text-xs font-medium hover:bg-zinc-50 flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                    className="px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-zinc-700 text-xs font-medium hover:bg-zinc-50 flex items-center gap-1.5 transition-colors cursor-pointer shadow-card"
                     title={`Kunjungi Profil Publik ${getPlatformMeta(selectedLead.platform).name}`}
                   >
                     <User className="w-3.5 h-3.5 text-zinc-500" />
@@ -4557,7 +4570,7 @@ export default function LeadsPage() {
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => handleOpenChat(selectedLead)}
-                  className="px-4 py-1.5 rounded-lg bg-zinc-900 text-white text-xs font-medium hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                  className="px-4 py-1.5 rounded-lg bg-zinc-900 text-white text-xs font-medium hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer shadow-card"
                 >
                   <span>Buka Chat di {selectedLeadPlatMeta?.name || "App"}</span>
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -4569,31 +4582,44 @@ export default function LeadsPage() {
       )}
 
       {/* Modal Tambah Prospek Manual */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/40 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-md rounded-2xl border border-zinc-200 shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="p-5 border-b border-zinc-200 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-zinc-900">
-                  Tambah Prospek Manual
-                </h3>
-                <p className="text-xs text-zinc-500">
-                  Catat prospek dari telepon, walk-in, atau jalur kontak manual
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsAddModalOpen(false)}
-                className="p-1.5 text-zinc-400 hover:text-zinc-700 rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleCreateManualLead}
-              className="p-5 space-y-3.5 text-xs"
+      <Modal
+        isOpen={isAddModalOpen}
+        onClose={() => {
+          if (!submittingAdd) setIsAddModalOpen(false);
+        }}
+        closeOnBackdrop={!submittingAdd}
+        closeOnEsc={!submittingAdd}
+        hideCloseButton={submittingAdd}
+        size="md"
+        title="Tambah Prospek Manual"
+        description="Catat prospek dari telepon, walk-in, atau jalur kontak manual"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={submittingAdd}
+              onClick={() => setIsAddModalOpen(false)}
             >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="add-manual-lead-form"
+              size="sm"
+              isLoading={submittingAdd}
+              loadingText="Menyimpan..."
+            >
+              Simpan Prospek
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="add-manual-lead-form"
+          onSubmit={handleCreateManualLead}
+          className="space-y-3.5 text-xs"
+        >
               <div>
                 <label className="text-[11px] font-semibold text-zinc-600 block mb-1">
                   Pilih Saluran Komunikasi{" "}
@@ -4774,131 +4800,121 @@ export default function LeadsPage() {
                   className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-900 text-xs resize-none"
                 />
               </div>
-
-              <div className="pt-3 border-t border-zinc-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-lg border border-zinc-200 text-zinc-700 text-xs font-medium hover:bg-zinc-50 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingAdd}
-                  className="px-4 py-1.5 rounded-lg bg-zinc-900 text-white text-xs font-medium hover:bg-zinc-800 disabled:opacity-60 transition-colors cursor-pointer"
-                >
-                  {submittingAdd ? "Menyimpan..." : "Simpan Prospek"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+        </form>
+      </Modal>
 
       {/* Lost Reason Confirmation Modal */}
-      {pendingLostLead && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/40 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white w-full max-w-md rounded-2xl border border-zinc-200 shadow-xl overflow-hidden p-5 space-y-4">
-            {/* Header */}
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 border border-red-100 flex items-center justify-center shrink-0">
-                  <X className="w-5 h-5 text-red-600" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-zinc-900">
-                    Tandai Prospek Batal / Lost
-                  </h3>
-                  <p className="text-xs text-zinc-500 font-mono">
-                    {pendingLostLead.senderHandle ||
-                      pendingLostLead.senderName ||
-                      pendingLostLead.externalSenderId}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPendingLostLead(null)}
-                className="p-1 rounded-lg text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <Modal
+        isOpen={Boolean(pendingLostLead)}
+        onClose={() => {
+          if (!isSubmittingLost) setPendingLostLead(null);
+        }}
+        closeOnBackdrop={!isSubmittingLost}
+        closeOnEsc={!isSubmittingLost}
+        hideCloseButton={isSubmittingLost}
+        size="md"
+        title={
+          <span className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center shrink-0">
+              <X className="w-4 h-4 text-rose-600" />
+            </span>
+            <span>Tandai Prospek Batal / Lost</span>
+          </span>
+        }
+        description={
+          pendingLostLead ? (
+            <span className="font-mono">
+              {pendingLostLead.senderHandle ||
+                pendingLostLead.senderName ||
+                pendingLostLead.externalSenderId}
+            </span>
+          ) : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isSubmittingLost}
+              onClick={() => setPendingLostLead(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              isLoading={isSubmittingLost}
+              loadingText="Menyimpan..."
+              disabled={!selectedLostReason}
+              onClick={async () => {
+                if (!pendingLostLead) return;
+                setIsSubmittingLost(true);
+                const finalReason = customLostReason.trim()
+                  ? `${selectedLostReason} - ${customLostReason.trim()}`
+                  : selectedLostReason;
+                await handleStatusChange(
+                  pendingLostLead.id,
+                  "LOST",
+                  finalReason,
+                );
+                setIsSubmittingLost(false);
+              }}
+            >
+              Konfirmasi Batal
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <label className="text-xs font-semibold text-zinc-700 block">
+            Pilih alasan utama prospek ini batal:
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {PRESET_LOST_REASONS.map((reason) => {
+              const isSel = selectedLostReason === reason;
+              return (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() => setSelectedLostReason(reason)}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer text-left ${
+                    isSel
+                      ? "bg-zinc-900 border-zinc-900 text-white font-semibold shadow-card"
+                      : "bg-zinc-50 border-zinc-200 text-zinc-700 hover:bg-zinc-100"
+                  }`}
+                >
+                  {reason}
+                </button>
+              );
+            })}
+          </div>
 
-            {/* Body: Reason Selection Chips */}
-            <div className="space-y-3">
-              <label className="text-xs font-semibold text-zinc-700 block">
-                Pilih alasan utama prospek ini batal:
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {PRESET_LOST_REASONS.map((reason) => {
-                  const isSel = selectedLostReason === reason;
-                  return (
-                    <button
-                      key={reason}
-                      type="button"
-                      onClick={() => setSelectedLostReason(reason)}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer text-left ${
-                        isSel
-                          ? "bg-zinc-900 border-zinc-900 text-white font-semibold shadow-2xs"
-                          : "bg-zinc-50 border-zinc-200 text-zinc-700 hover:bg-zinc-100"
-                      }`}
-                    >
-                      {reason}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Custom Note Input */}
-              <div>
-                <label className="text-[11px] font-medium text-zinc-500 block mb-1">
-                  Catatan evaluasi tambahan (opsional):
-                </label>
-                <input
-                  type="text"
-                  value={customLostReason}
-                  onChange={(e) => setCustomLostReason(e.target.value)}
-                  placeholder="Contoh: Mengharapkan diskon 40%, budget tidak mencukupi"
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 bg-white focus:outline-none focus:ring-1 focus:ring-zinc-900 shadow-2xs"
-                />
-              </div>
-            </div>
-
-            {/* Footer Buttons */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
-              <button
-                type="button"
-                onClick={() => setPendingLostLead(null)}
-                className="px-3.5 py-1.5 rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-50 text-xs font-medium transition-colors cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!pendingLostLead) return;
-                  setIsSubmittingLost(true);
-                  const finalReason = customLostReason.trim()
-                    ? `${selectedLostReason} - ${customLostReason.trim()}`
-                    : selectedLostReason;
-                  await handleStatusChange(
-                    pendingLostLead.id,
-                    "LOST",
-                    finalReason,
-                  );
-                  setIsSubmittingLost(false);
-                }}
-                disabled={isSubmittingLost || !selectedLostReason}
-                className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-2xs transition-colors disabled:opacity-50 cursor-pointer"
-              >
-                {isSubmittingLost ? "Menyimpan..." : "Konfirmasi Batal"}
-              </button>
-            </div>
+          <div>
+            <label className="text-[11px] font-medium text-zinc-500 block mb-1">
+              Catatan evaluasi tambahan (opsional):
+            </label>
+            <input
+              type="text"
+              value={customLostReason}
+              onChange={(e) => setCustomLostReason(e.target.value)}
+              placeholder="Contoh: Mengharapkan diskon 40%, budget tidak mencukupi"
+              className="w-full text-xs px-3 py-2 rounded-xl border border-zinc-200 bg-white focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 shadow-card"
+            />
           </div>
         </div>
-      )}
+      </Modal>
+
+      {/* Confirm Delete Lead Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(pendingDeleteLeadId)}
+        onClose={() => setPendingDeleteLeadId(null)}
+        onConfirm={confirmDeleteLead}
+        variant="danger"
+        isLoading={isDeletingLead}
+        title="Hapus Data Prospek?"
+        description="Apakah Anda yakin ingin menghapus data prospek ini secara permanen dari pipeline CRM?"
+        confirmLabel="Ya, Hapus Prospek"
+      />
     </div>
   );
 }

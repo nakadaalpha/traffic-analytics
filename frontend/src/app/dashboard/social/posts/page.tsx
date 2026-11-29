@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
+import { Button, PageHeader, useToast } from '@/components/ui';
 
 // -------------------------------------------------------------
 // Type Definitions
@@ -238,7 +239,7 @@ function PostThumbnail({
         title="Klik untuk menonton / pratinjau media di aplikasi"
       >
         <div className="flex items-center justify-between gap-1">
-          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-white/10 text-zinc-300 backdrop-blur-xs flex items-center gap-1 border border-white/10">
+          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-white/10 text-zinc-300 backdrop-blur-sm flex items-center gap-1 border border-white/10">
             {platformObj?.iconSvg}
             <span className="capitalize">{post.platform}</span>
           </span>
@@ -311,12 +312,12 @@ function PostThumbnail({
       )}
 
       {post.additionalMetrics?.duration && (
-        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-xs text-[10px] font-mono font-semibold text-white">
+        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-sm text-[10px] font-mono font-semibold text-white">
           {post.additionalMetrics.duration}
         </span>
       )}
       {post.additionalMetrics?.media_type && (
-        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-xs text-[9px] font-semibold text-white uppercase">
+        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm text-[9px] font-semibold text-white uppercase">
           {post.additionalMetrics.media_type}
         </span>
       )}
@@ -385,7 +386,7 @@ function PaginationBar({
                 onNavigateTop?.();
               }
             }}
-            className="text-xs font-semibold px-2 py-1 rounded-md border border-zinc-200 bg-white text-zinc-800 hover:border-zinc-300 focus:outline-none focus:ring-1 focus:ring-zinc-900 cursor-pointer shadow-2xs transition-colors"
+            className="text-xs font-semibold px-2 py-1 rounded-md border border-zinc-200 bg-white text-zinc-800 hover:border-zinc-300 focus:outline-none focus:ring-1 focus:ring-zinc-900 cursor-pointer shadow-card transition-colors"
           >
             <option value={12}>12 (3 baris)</option>
             <option value={24}>24 (6 baris)</option>
@@ -407,7 +408,7 @@ function PaginationBar({
             }}
             disabled={currentPage <= 1}
             aria-label="Halaman Sebelumnya"
-            className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-medium flex items-center gap-1 shadow-2xs cursor-pointer"
+            className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-medium flex items-center gap-1 shadow-card cursor-pointer"
             title="Halaman Sebelumnya"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
@@ -428,7 +429,7 @@ function PaginationBar({
             }}
             disabled={currentPage >= totalPages}
             aria-label="Halaman Berikutnya"
-            className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-medium flex items-center gap-1 shadow-2xs cursor-pointer"
+            className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-medium flex items-center gap-1 shadow-card cursor-pointer"
             title="Halaman Berikutnya"
           >
             <span className="hidden sm:inline">Berikutnya</span>
@@ -516,18 +517,20 @@ export default function SocialPostsPage() {
     setPreviewMediaError(false);
   }, [selectedPreviewPost?.post.id]);
 
-  // Keyboard listener ESC untuk menutup modal video preview
+  // Keyboard listener ESC untuk menutup modal video preview maupun modal komentar
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && selectedPreviewPost) {
-        setSelectedPreviewPost(null);
+      if (e.key === 'Escape') {
+        if (selectedPreviewPost) setSelectedPreviewPost(null);
+        if (activeCommentsPost) setActiveCommentsPost(null);
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedPreviewPost]);
+  }, [selectedPreviewPost, activeCommentsPost]);
 
   // Notifikasi
+  const toast = useToast();
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   useEffect(() => {
@@ -536,8 +539,13 @@ export default function SocialPostsPage() {
 
   const showNotification = useCallback((type: 'success' | 'error', message: string) => {
     setNotification({ type, message });
+    if (type === 'success') {
+      toast.success(message);
+    } else {
+      toast.error(message);
+    }
     setTimeout(() => setNotification(null), 4500);
-  }, []);
+  }, [toast]);
 
   // Format Helper Waktu Lokal (WIB / UTC+7)
   const formatLocalDate = useCallback((dateStr: string | null | undefined, options?: Intl.DateTimeFormatOptions) => {
@@ -701,7 +709,11 @@ export default function SocialPostsPage() {
       }
 
       if (res.ok && json?.success) {
-        showNotification('success', json.message || 'Sinkronisasi postingan & video berhasil diperbarui!');
+        if (json.warning) {
+          showNotification('error', `${json.message || 'Sinkronisasi selesai sebagian.'} Peringatan: ${json.warning}`);
+        } else {
+          showNotification('success', json.message || 'Sinkronisasi postingan & video berhasil diperbarui!');
+        }
         await fetchPosts();
       } else {
         const errorMsg = json?.error || (res.status === 404 ? 'Tidak ditemukan akun aktif di workspace ini.' : 'Gagal menyinkronkan postingan');
@@ -843,8 +855,8 @@ export default function SocialPostsPage() {
   return (
     <div className="space-y-6">
       {/* Breadcrumb & Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="space-y-1">
+      <PageHeader
+        eyebrow={
           <div className="flex items-center gap-2 text-xs text-zinc-500">
             <Link href="/dashboard" className="hover:text-zinc-900 transition-colors">
               Dashboard
@@ -854,31 +866,25 @@ export default function SocialPostsPage() {
               Analitik Media Sosial
             </Link>
             <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
-            <span className="font-semibold text-zinc-900">Konten & Postingan</span>
+            <span className="font-semibold text-zinc-900">Konten &amp; Postingan</span>
           </div>
-          <h1 className="text-xl font-black text-zinc-900 tracking-tight flex items-center gap-2.5">
-            <PlaySquare className="w-6 h-6 text-indigo-600" />
-            <span>Katalog Konten & Postingan</span>
-          </h1>
-          <p className="text-xs text-zinc-500">
-            Eksplorasi mendalam metrik performa video, postingan, likes, dan komentar di seluruh platform media sosial yang terhubung.
-          </p>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
+        }
+        title="Katalog Konten & Postingan"
+        description="Eksplorasi mendalam metrik performa video, postingan, likes, dan komentar di seluruh platform media sosial yang terhubung."
+        actions={
+          <Button
+            variant="primary"
+            size="md"
             onClick={handleManualSync}
-            disabled={isSyncing}
-            className="h-9 px-3.5 text-xs bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium rounded-lg transition-all cursor-pointer flex items-center gap-1.5 shadow-xs active:scale-[0.98]"
+            isLoading={isSyncing}
+            loadingText="Menyinkronkan..."
+            leftIcon={<RotateCw className="w-3.5 h-3.5" />}
             title="Segarkan data konten secara langsung dari API resmi"
           >
-            <RotateCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-emerald-400' : ''}`} />
-            <span>{isSyncing ? 'Menyinkronkan...' : 'Sinkronkan Konten'}</span>
-          </button>
-        </div>
-      </div>
+            Sinkronkan Konten
+          </Button>
+        }
+      />
 
       {/* Alert Notifikasi */}
       {notification && (
@@ -926,7 +932,7 @@ export default function SocialPostsPage() {
       {/* KPI Cards Ringkasan Konten (Reaktif Dinamis terhadap Filter & Periode) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Konten */}
-        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-xs space-y-1">
+        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-card space-y-1">
           <div className="flex items-center justify-between text-zinc-500">
             <span className="text-xs font-medium">Total Konten Terpantau</span>
             <PlaySquare className="w-4 h-4 text-zinc-400" />
@@ -941,7 +947,7 @@ export default function SocialPostsPage() {
         </div>
 
         {/* Total Penayangan */}
-        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-xs space-y-1">
+        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-card space-y-1">
           <div className="flex items-center justify-between text-zinc-500">
             <span className="text-xs font-medium">Total Penayangan (Views)</span>
             <Eye className="w-4 h-4 text-sky-500" />
@@ -955,7 +961,7 @@ export default function SocialPostsPage() {
         </div>
 
         {/* Total Likes & Komentar */}
-        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-xs space-y-1">
+        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-card space-y-1">
           <div className="flex items-center justify-between text-zinc-500">
             <span className="text-xs font-medium">Total Interaksi</span>
             <ThumbsUp className="w-4 h-4 text-rose-500" />
@@ -969,7 +975,7 @@ export default function SocialPostsPage() {
         </div>
 
         {/* Rata-rata Engagement Rate */}
-        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-xs space-y-1">
+        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-card space-y-1">
           <div className="flex items-center justify-between text-zinc-500">
             <span className="text-xs font-medium">Avg Engagement Rate</span>
             <TrendingUp className="w-4 h-4 text-emerald-500" />
@@ -984,12 +990,12 @@ export default function SocialPostsPage() {
       </div>
 
       {/* Main Content Browser Card */}
-      <div ref={catalogContainerRef} className="bg-white border border-zinc-200 rounded-xl shadow-xs overflow-hidden">
+      <div ref={catalogContainerRef} className="bg-white border border-zinc-200 rounded-xl shadow-card overflow-hidden">
         {/* Toolbar Bar: Tabs, Account Switcher, Search, Sort */}
         <div className="p-4 border-b border-zinc-200 bg-zinc-50/60 space-y-3">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
             {/* Segmented Platform Tabs */}
-            <div className="flex items-center bg-white border border-zinc-200 rounded-lg p-0.5 shadow-2xs overflow-x-auto max-w-full">
+            <div className="flex items-center bg-white border border-zinc-200 rounded-lg p-0.5 shadow-card overflow-x-auto max-w-full">
               {[
                 { id: 'all', label: 'Semua Platform' },
                 { id: 'youtube', label: 'YouTube' },
@@ -1006,7 +1012,7 @@ export default function SocialPostsPage() {
                   }}
                   className={`px-3 py-1.5 text-xs rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     platformFilter === tab.id
-                      ? 'bg-zinc-900 text-white shadow-xs font-semibold'
+                      ? 'bg-zinc-900 text-white shadow-card font-semibold'
                       : 'text-zinc-600 hover:text-zinc-900'
                   }`}
                 >
@@ -1022,7 +1028,7 @@ export default function SocialPostsPage() {
                 value={selectedConnectionId}
                 aria-label="Filter Akun Media Sosial"
                 onChange={(e) => setSelectedConnectionId(e.target.value)}
-                className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 cursor-pointer shadow-2xs"
+                className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 cursor-pointer shadow-card"
               >
                 <option value="all">Semua Akun ({currentProject?.name || 'Workspace'})</option>
                 {availableConnections.map((c) => (
@@ -1045,7 +1051,7 @@ export default function SocialPostsPage() {
                 aria-label="Cari caption atau konten postingan"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full text-xs pl-8 pr-3 py-2 bg-white border border-zinc-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-zinc-400 text-zinc-800 placeholder-zinc-400 shadow-2xs"
+                className="w-full text-xs pl-8 pr-3 py-2 bg-white border border-zinc-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-zinc-400 text-zinc-800 placeholder-zinc-400 shadow-card"
               />
             </div>
 
@@ -1060,7 +1066,7 @@ export default function SocialPostsPage() {
                   value={periodFilter}
                   aria-label="Filter Periode Konten"
                   onChange={(e) => setPeriodFilter(e.target.value)}
-                  className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 cursor-pointer shadow-2xs"
+                  className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 cursor-pointer shadow-card"
                 >
                   <option value="all">Semua Waktu</option>
                   <option value="24h">24 Jam Terakhir</option>
@@ -1082,7 +1088,7 @@ export default function SocialPostsPage() {
                   value={sortBy}
                   aria-label="Urutkan Konten Postingan"
                   onChange={(e) => setSortBy(e.target.value as any)}
-                  className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 cursor-pointer shadow-2xs"
+                  className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 cursor-pointer shadow-card"
                 >
                   <option value="recent">Tanggal Rilis Terbaru</option>
                   <option value="views">Penayangan Terbanyak (Views)</option>
@@ -1101,14 +1107,14 @@ export default function SocialPostsPage() {
                 type="date"
                 value={customStartDate}
                 onChange={(e) => setCustomStartDate(e.target.value)}
-                className="px-2.5 py-1 bg-white border border-zinc-200 rounded-md text-xs font-medium text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 shadow-2xs"
+                className="px-2.5 py-1 bg-white border border-zinc-200 rounded-md text-xs font-medium text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 shadow-card"
               />
               <span className="text-zinc-500 font-medium">Sampai:</span>
               <input
                 type="date"
                 value={customEndDate}
                 onChange={(e) => setCustomEndDate(e.target.value)}
-                className="px-2.5 py-1 bg-white border border-zinc-200 rounded-md text-xs font-medium text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 shadow-2xs"
+                className="px-2.5 py-1 bg-white border border-zinc-200 rounded-md text-xs font-medium text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 shadow-card"
               />
               {(customStartDate || customEndDate) && (
                 <button
@@ -1207,7 +1213,7 @@ export default function SocialPostsPage() {
                 type="button"
                 onClick={handleManualSync}
                 disabled={isSyncing}
-                className="px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-2 shadow-xs active:scale-[0.98]"
+                className="px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-2 shadow-card active:scale-[0.98]"
               >
                 <RotateCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                 <span>Sinkronisasi Ulang Sekarang</span>
@@ -1220,7 +1226,7 @@ export default function SocialPostsPage() {
                 return (
                   <div
                     key={post.id}
-                    className="bg-white border border-zinc-200 hover:border-zinc-300 rounded-xl p-4 shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between gap-3 group"
+                    className="bg-white border border-zinc-200 hover:border-zinc-300 rounded-xl p-4 shadow-card hover:shadow-card transition-all flex flex-col justify-between gap-3 group"
                   >
                     <div className="space-y-3">
                       {/* Header Card: Platform Badge + Waktu Rilis */}
@@ -1370,8 +1376,12 @@ export default function SocialPostsPage() {
 
       {/* Modal Interaktif Komentar Masuk & Sentimen AI (Portal) */}
       {mounted && activeCommentsPost && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white border border-zinc-200 rounded-2xl w-full max-w-lg shadow-xl overflow-hidden flex flex-col max-h-[85vh]">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/60 backdrop-blur-sm animate-ui-fade-in"
+        >
+          <div className="bg-white border border-zinc-200 rounded-2xl w-full max-w-lg shadow-modal overflow-hidden flex flex-col max-h-[85vh] animate-ui-scale-in">
             {/* Header Modal */}
             <div className="p-4 border-b border-zinc-100 flex items-center justify-between bg-zinc-50">
               <div className="flex items-center gap-2 min-w-0">
@@ -1492,11 +1502,13 @@ export default function SocialPostsPage() {
       {/* Modal In-App Video & Media Preview (Pilar C) */}
       {mounted && selectedPreviewPost && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-zinc-950/80 backdrop-blur-sm animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-zinc-950/80 backdrop-blur-sm animate-ui-fade-in"
           onClick={() => setSelectedPreviewPost(null)}
         >
           <div
-            className="w-full max-w-4xl max-h-[90vh] bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col md:flex-row text-white animate-in zoom-in-95 duration-150"
+            className="w-full max-w-4xl max-h-[90vh] bg-zinc-950 border border-zinc-800 rounded-2xl shadow-modal overflow-hidden flex flex-col md:flex-row text-white animate-ui-scale-in"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Sisi Kiri: Media Viewport / Native Player */}
@@ -1557,7 +1569,7 @@ export default function SocialPostsPage() {
             </div>
 
             {/* Sisi Kanan: Panel Rincian Konten & Metrik */}
-            <div className="w-full md:w-88 p-5 bg-zinc-900 border-t md:border-t-0 md:border-l border-zinc-800 flex flex-col justify-between overflow-y-auto">
+            <div className="w-full md:w-[352px] shrink-0 p-5 bg-zinc-900 border-t md:border-t-0 md:border-l border-zinc-800 flex flex-col justify-between overflow-y-auto">
               <div className="space-y-4">
                 {/* Header Akun & Tutup Modal */}
                 <div className="flex items-start justify-between gap-3 border-b border-zinc-800 pb-3.5">

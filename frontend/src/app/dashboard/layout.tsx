@@ -25,9 +25,15 @@ export default function DashboardLayout({
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-zinc-50 flex flex-col items-center justify-center space-y-3">
-        <Loader2 className="w-6 h-6 text-zinc-900 animate-spin" />
-        <span className="text-xs text-zinc-500 font-mono">Memverifikasi sesi keamanan...</span>
+      <div
+        role="status"
+        aria-live="polite"
+        className="min-h-screen bg-zinc-50 flex flex-col items-center justify-center p-6"
+      >
+        <div className="flex flex-col items-center space-y-3 px-6 py-5 rounded-2xl bg-white border border-zinc-200 shadow-card">
+          <Loader2 className="w-6 h-6 text-zinc-900 animate-spin" aria-hidden="true" />
+          <span className="text-xs text-zinc-500 font-mono">Memverifikasi sesi keamanan...</span>
+        </div>
       </div>
     );
   }

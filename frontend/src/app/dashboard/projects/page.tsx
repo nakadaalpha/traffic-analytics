@@ -35,6 +35,18 @@ import {
   CheckCheck,
 } from "lucide-react";
 import { useProject } from "@/context/ProjectContext";
+import {
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  Input,
+  Modal,
+  PageHeader,
+  Select,
+  SkeletonCard,
+  useToast,
+} from "@/components/ui";
 
 interface ProjectData {
   id: string;
@@ -190,6 +202,7 @@ const CTA_BUTTON_EXAMPLES = [
 
 export default function ProjectsPage() {
   const { currentProject, selectProject, refreshProjects } = useProject();
+  const toast = useToast();
   const [projects, setProjects] = useState<ProjectData[]>([]);
   const [selectedProject, setSelectedProject] = useState<ProjectData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -360,10 +373,12 @@ export default function ProjectsPage() {
         throw new Error(json.error || "Gagal membuat workspace baru.");
       }
 
+      const createdName = projectName;
       setMessage({
         type: "success",
-        text: `Workspace "${projectName}" berhasil didaftarkan.`,
+        text: `Workspace "${createdName}" berhasil didaftarkan.`,
       });
+      toast.success(`Workspace "${createdName}" berhasil didaftarkan.`);
 
       const newProj = json.data;
       setProjectName("");
@@ -374,10 +389,12 @@ export default function ProjectsPage() {
         selectProject(newProj.id);
       }
     } catch (err: any) {
+      const errMsg = err.message || "Terjadi kesalahan saat membuat workspace.";
       setMessage({
         type: "error",
-        text: err.message || "Terjadi kesalahan saat membuat workspace.",
+        text: errMsg,
       });
+      toast.error(errMsg);
     } finally {
       setIsSubmitting(false);
     }
@@ -426,10 +443,11 @@ export default function ProjectsPage() {
       }
 
       setEditingProject(null);
+      toast.success("Data project berhasil diperbarui.");
       await refreshProjects();
       await fetchProjects();
     } catch (err: any) {
-      alert(err.message || "Gagal memperbarui project.");
+      toast.error(err.message || "Gagal memperbarui project.");
     } finally {
       setIsUpdating(false);
     }
@@ -450,11 +468,13 @@ export default function ProjectsPage() {
         throw new Error(data.error || "Gagal menghapus project.");
       }
 
+      const deletedName = deletingProject.name;
       setDeletingProject(null);
+      toast.success(`Project "${deletedName}" berhasil dihapus.`);
       await refreshProjects();
       await fetchProjects();
     } catch (err: any) {
-      alert(err.message || "Gagal menghapus project.");
+      toast.error(err.message || "Gagal menghapus project.");
     } finally {
       setIsDeleting(false);
     }
@@ -469,6 +489,7 @@ export default function ProjectsPage() {
   const [isInviting, setIsInviting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [deletingMemberId, setDeletingMemberId] = useState<string | null>(null);
+  const [memberPendingRemoval, setMemberPendingRemoval] = useState<ProjectMember | null>(null);
 
   const fetchMembers = useCallback(async (pid: string) => {
     try {
@@ -522,6 +543,7 @@ export default function ProjectsPage() {
 
       setShowInviteModal(false);
       setInviteIdentifier('');
+      toast.success('Undangan anggota tim berhasil dikirim.');
       fetchMembers(selectedProject.id);
     } catch (err: any) {
       setInviteError(err.message || 'Terjadi kesalahan saat mengundang.');
@@ -541,27 +563,46 @@ export default function ProjectsPage() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Gagal mengubah hak akses');
+      toast.success(`Peran anggota diperbarui menjadi ${newRole.toUpperCase()}.`);
       fetchMembers(selectedProject.id);
     } catch (err: any) {
-      alert(err.message || 'Gagal mengubah peran anggota');
+      toast.error(err.message || 'Gagal mengubah peran anggota');
     }
   };
 
-  const handleRemoveMember = async (memberId: string) => {
+  const handleRemoveMember = (memberId: string) => {
     if (!selectedProject) return;
-    if (!confirm('Apakah Anda yakin ingin mencabut hak akses anggota ini?')) return;
+    const target = members.find((m) => m.id === memberId) || {
+      id: memberId,
+      projectId: selectedProject.id,
+      userId: '',
+      role: 'viewer' as const,
+      name: 'Anggota Tim',
+      email: '',
+      username: '',
+    };
+    setMemberPendingRemoval(target);
+  };
+
+  const confirmRemoveMember = async () => {
+    if (!selectedProject || !memberPendingRemoval) return;
 
     try {
-      setDeletingMemberId(memberId);
-      const res = await fetch(`/api/track/projects/${selectedProject.id}/members/${memberId}`, {
-        method: 'DELETE',
-        credentials: 'include',
-      });
+      setDeletingMemberId(memberPendingRemoval.id);
+      const res = await fetch(
+        `/api/track/projects/${selectedProject.id}/members/${memberPendingRemoval.id}`,
+        {
+          method: 'DELETE',
+          credentials: 'include',
+        }
+      );
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Gagal menghapus anggota');
+      toast.success(`Hak akses ${memberPendingRemoval.name || 'anggota'} berhasil dicabut.`);
+      setMemberPendingRemoval(null);
       fetchMembers(selectedProject.id);
     } catch (err: any) {
-      alert(err.message || 'Gagal menghapus anggota');
+      toast.error(err.message || 'Gagal menghapus anggota');
     } finally {
       setDeletingMemberId(null);
     }
@@ -594,37 +635,26 @@ export default function ProjectsPage() {
   return (
     <div className="space-y-6">
       {/* Unified Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-900 flex items-center justify-center shrink-0">
-              <Layers className="w-4 h-4" />
-            </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900">
-              Manajemen Project &amp; Integrasi
-            </h1>
-          </div>
-          <p className="text-xs text-zinc-500 leading-relaxed pl-10.5">
-            Daftarkan website baru Anda dan dapatkan panduan kode siap pakai untuk framework apa pun.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
-          <button
-            type="button"
+      <PageHeader
+        title="Manajemen Project & Integrasi"
+        description="Daftarkan website baru Anda dan dapatkan panduan kode siap pakai untuk framework apa pun."
+        actions={
+          <Button
+            variant="primary"
+            size="md"
             onClick={fetchProjects}
-            disabled={loading}
-            className="h-9 px-3.5 text-xs bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium rounded-lg transition-all cursor-pointer flex items-center gap-1.5 shadow-xs active:scale-[0.98]"
+            isLoading={loading}
+            loadingText="Memuat..."
+            leftIcon={<RotateCw className="w-3.5 h-3.5" />}
             title="Segarkan daftar project"
           >
-            <RotateCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>{loading ? "Memuat..." : "Segarkan Data"}</span>
-          </button>
-        </div>
-      </div>
+            Segarkan Data
+          </Button>
+        }
+      />
 
       {/* Formulir Tambah Workspace Baru */}
-      <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-sm space-y-4">
+      <Card padding="md" className="space-y-4">
         <div>
           <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
             <Plus className="w-4 h-4 text-zinc-700" />
@@ -637,74 +667,71 @@ export default function ProjectsPage() {
 
         {message && (
           <div
-            className={`p-3 rounded-lg text-xs font-medium border flex items-center gap-2 ${
+            role={message.type === "success" ? "status" : "alert"}
+            className={`p-3 rounded-xl text-xs font-medium border flex items-center gap-2 ${
               message.type === "success"
                 ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                 : "bg-rose-50 border-rose-200 text-rose-800"
             }`}
           >
             {message.type === "success" ? (
-              <Check className="w-4 h-4 text-emerald-600" />
+              <Check className="w-4 h-4 text-emerald-600 shrink-0" />
             ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600" />
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
             )}
             <span>{message.text}</span>
           </div>
         )}
 
-        <form
-          onSubmit={handleCreateProject}
-          className="space-y-3"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
-            <div className="sm:col-span-5 space-y-1">
-              <label className="text-xs font-semibold text-zinc-700 flex items-center gap-1">
-                <span>Nama Workspace</span>
-                <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                placeholder="Contoh: Agensi Kopi Kenangan / Personal Brand"
-                value={projectName}
-                onChange={(e) => setProjectName(e.target.value)}
-                className="w-full bg-white border border-zinc-300 rounded-lg px-3 py-2 text-xs text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-zinc-900 transition-colors"
-                required
-              />
-            </div>
+        <form onSubmit={handleCreateProject} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <Input
+              wrapperClassName="sm:col-span-5"
+              label="Nama Workspace"
+              type="text"
+              placeholder="Contoh: Agensi Kopi Kenangan / Personal Brand"
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              className="h-9 text-xs"
+              required
+            />
 
-            <div className="sm:col-span-5 space-y-1">
-              <label className="text-xs font-semibold text-zinc-700 flex items-center justify-between">
-                <span>Domain Website</span>
-                <span className="text-[10px] text-zinc-400 font-normal">Opsional</span>
-              </label>
-              <input
-                type="text"
-                placeholder="Contoh: mybrand.com (kosongkan jika tanpa website)"
-                value={projectDomain}
-                onChange={(e) => setProjectDomain(e.target.value)}
-                className="w-full bg-white border border-zinc-300 rounded-lg px-3 py-2 text-xs text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-zinc-900 transition-colors font-mono"
-              />
-            </div>
+            <Input
+              wrapperClassName="sm:col-span-5"
+              label={
+                <span className="flex items-center justify-between w-full gap-2">
+                  <span>Domain Website</span>
+                  <span className="text-[10px] text-zinc-400 font-normal">Opsional</span>
+                </span>
+              }
+              type="text"
+              placeholder="Contoh: mybrand.com (kosongkan jika tanpa website)"
+              value={projectDomain}
+              onChange={(e) => setProjectDomain(e.target.value)}
+              className="h-9 text-xs font-mono"
+            />
 
-            <div className="sm:col-span-2 pt-6">
-              <button
+            <div className="sm:col-span-2">
+              <Button
                 type="submit"
-                disabled={isSubmitting}
-                className="w-full bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium text-xs py-2 px-4 rounded-lg shadow-sm transition-all active:scale-[0.98] cursor-pointer h-[38px] flex items-center justify-center gap-1.5"
+                isLoading={isSubmitting}
+                loadingText="Menyimpan..."
+                fullWidth
+                size="md"
               >
-                {isSubmitting ? "Menyimpan..." : "Buat Workspace"}
-              </button>
+                Buat Workspace
+              </Button>
             </div>
           </div>
-          
+
           <p className="text-[11px] text-zinc-400">
             💡 <strong>Info:</strong> Domain website bersifat opsional. Jika Anda hanya ingin mengelola <strong>Media Sosial</strong> atau <strong>Leads WhatsApp/DM</strong>, kosongkan kolom domain. Anda dapat menghubungkan website kapan saja nanti.
           </p>
         </form>
-      </div>
+      </Card>
 
       {/* Container Card: Daftar Project Aktif Milik Anda */}
-      <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-sm space-y-4">
+      <Card padding="md" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
@@ -718,19 +745,16 @@ export default function ProjectsPage() {
         </div>
 
         {loading ? (
-          <div className="p-8 text-center text-xs text-zinc-400">
-            Memuat data project...
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+            <SkeletonCard />
+            <SkeletonCard />
           </div>
         ) : projects.length === 0 ? (
-          <div className="py-12 px-4 text-center space-y-2 border border-zinc-200 rounded-xl bg-zinc-50/50">
-            <div className="w-10 h-10 rounded-full bg-zinc-100 flex items-center justify-center mx-auto text-zinc-400">
-              <FolderCheck className="w-5 h-5" />
-            </div>
-            <div className="text-sm font-semibold text-zinc-800">Belum ada project terdaftar</div>
-            <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-              Gunakan formulir di atas untuk mendaftarkan website baru Anda.
-            </p>
-          </div>
+          <EmptyState
+            icon={<FolderCheck className="w-5 h-5" />}
+            title="Belum ada project terdaftar"
+            description="Gunakan formulir di atas untuk mendaftarkan website atau workspace baru Anda."
+          />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
             {projects.map((proj) => (
@@ -854,7 +878,7 @@ export default function ProjectsPage() {
             ))}
           </div>
         )}
-      </div>
+      </Card>
 
       {/* Kartu Manajemen Anggota Tim & Hak Akses (Multi-User RBAC) */}
       {selectedProject && (
@@ -899,7 +923,7 @@ export default function ProjectsPage() {
                   setInviteError(null);
                   setShowInviteModal(true);
                 }}
-                className="h-8 px-3 text-xs bg-zinc-900 hover:bg-zinc-800 text-white font-medium rounded-lg transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                className="h-8 px-3 text-xs bg-zinc-900 hover:bg-zinc-800 text-white font-medium rounded-lg transition-all cursor-pointer flex items-center gap-1.5 shadow-card"
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>Undang Anggota</span>
@@ -1228,7 +1252,7 @@ export default function ProjectsPage() {
                     <button
                       type="button"
                       onClick={() => copySnippetToClipboard(ex.id, ex.code)}
-                      className="px-2.5 py-1 text-[11px] font-medium rounded-md bg-white border border-zinc-200 hover:border-zinc-300 text-zinc-700 hover:text-zinc-900 transition-colors cursor-pointer flex items-center gap-1 shadow-2xs active:scale-[0.98]"
+                      className="px-2.5 py-1 text-[11px] font-medium rounded-md bg-white border border-zinc-200 hover:border-zinc-300 text-zinc-700 hover:text-zinc-900 transition-colors cursor-pointer flex items-center gap-1 shadow-card active:scale-[0.98]"
                     >
                       {isCopied ? (
                         <>
@@ -1428,7 +1452,7 @@ export default function ProjectsPage() {
                 onClick={() => setSimEventType("MESSAGE")}
                 className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   simEventType === "MESSAGE"
-                    ? "bg-zinc-900 text-white shadow-xs"
+                    ? "bg-zinc-900 text-white shadow-card"
                     : "text-zinc-600 hover:text-zinc-900 hover:bg-zinc-50"
                 }`}
               >
@@ -1440,7 +1464,7 @@ export default function ProjectsPage() {
                 onClick={() => setSimEventType("READ_RECEIPT")}
                 className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   simEventType === "READ_RECEIPT"
-                    ? "bg-blue-600 text-white shadow-xs"
+                    ? "bg-blue-600 text-white shadow-card"
                     : "text-zinc-600 hover:text-zinc-900 hover:bg-zinc-50"
                 }`}
               >
@@ -1539,7 +1563,7 @@ export default function ProjectsPage() {
               <button
                 type="submit"
                 disabled={simulatingWebhook || (simEventType === "MESSAGE" && !simMessage.trim())}
-                className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium text-xs rounded-lg shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium text-xs rounded-lg shadow-card transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 {simulatingWebhook ? (
                   <>
@@ -1564,229 +1588,184 @@ export default function ProjectsPage() {
       </div>
 
       {/* Modal Dialog: Ubah Project */}
-      {editingProject && (
-        <div className="fixed inset-0 z-50 bg-zinc-950/20 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-xl max-w-md w-full space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
-              <div className="flex items-center gap-2">
-                <Pencil className="w-4 h-4 text-zinc-700" />
-                <h3 className="text-sm font-bold text-zinc-900">Ubah Data Project</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingProject(null)}
-                className="text-zinc-400 hover:text-zinc-700 p-1 rounded-md"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <Modal
+        isOpen={Boolean(editingProject)}
+        onClose={() => {
+          if (!isUpdating) setEditingProject(null);
+        }}
+        closeOnBackdrop={!isUpdating}
+        closeOnEsc={!isUpdating}
+        hideCloseButton={isUpdating}
+        size="md"
+        title={
+          <span className="flex items-center gap-2">
+            <Pencil className="w-4 h-4 text-zinc-700" />
+            <span>Ubah Data Project</span>
+          </span>
+        }
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={isUpdating}
+              onClick={() => setEditingProject(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="edit-project-form"
+              isLoading={isUpdating}
+              loadingText="Menyimpan..."
+            >
+              Simpan Perubahan
+            </Button>
+          </>
+        }
+      >
+        <form id="edit-project-form" onSubmit={handleSaveEdit} className="space-y-4">
+          <Input
+            label="Nama Workspace"
+            type="text"
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+            className="text-xs h-9"
+            required
+          />
 
-            <form onSubmit={handleSaveEdit} className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-zinc-700">Nama Workspace</label>
-                <input
-                  type="text"
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full bg-white border border-zinc-300 rounded-lg px-3 py-2 text-xs text-zinc-900 focus:outline-none focus:border-zinc-900"
-                  required
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-zinc-700 flex items-center justify-between">
-                  <span>Domain Terdaftar (Pisahkan dengan koma jika lebih dari 1)</span>
-                  <span className="text-[10px] text-zinc-400 font-normal">Opsional</span>
-                </label>
-                <input
-                  type="text"
-                  value={editDomain}
-                  onChange={(e) => setEditDomain(e.target.value)}
-                  className="w-full bg-white border border-zinc-300 rounded-lg px-3 py-2 text-xs text-zinc-900 focus:outline-none focus:border-zinc-900 font-mono"
-                  placeholder="https://myportofolio.vercel.app, http://localhost:3000 (kosongkan jika tanpa website)"
-                />
-                <span className="text-[10px] text-zinc-400 block">
-                  Kosongkan jika workspace ini hanya difokuskan untuk Analitik Media Sosial atau Leads WhatsApp/DM.
-                </span>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
-                <button
-                  type="button"
-                  onClick={() => setEditingProject(null)}
-                  className="px-3.5 py-2 rounded-lg text-xs font-medium text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={isUpdating}
-                  className="px-4 py-2 rounded-lg text-xs font-medium bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white flex items-center gap-1.5 cursor-pointer shadow-sm"
-                >
-                  {isUpdating ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Menyimpan...</span>
-                    </>
-                  ) : (
-                    <span>Simpan Perubahan</span>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          <Input
+            label={
+              <span className="flex items-center justify-between w-full gap-2">
+                <span>Domain Terdaftar (Pisahkan dengan koma jika lebih dari 1)</span>
+                <span className="text-[10px] text-zinc-400 font-normal">Opsional</span>
+              </span>
+            }
+            type="text"
+            value={editDomain}
+            onChange={(e) => setEditDomain(e.target.value)}
+            className="text-xs h-9 font-mono"
+            placeholder="https://myportofolio.vercel.app, http://localhost:3000 (kosongkan jika tanpa website)"
+            hint="Kosongkan jika workspace ini hanya difokuskan untuk Analitik Media Sosial atau Leads WhatsApp/DM."
+          />
+        </form>
+      </Modal>
 
       {/* Modal Dialog: Konfirmasi Hapus Project */}
-      {deletingProject && (
-        <div className="fixed inset-0 z-50 bg-zinc-950/20 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-xl max-w-md w-full space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="p-2.5 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 shrink-0">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-sm font-bold text-zinc-900">
-                  Hapus Project &quot;{deletingProject.name}&quot;?
-                </h3>
-                <p className="text-xs text-zinc-500 leading-relaxed">
-                  Tindakan ini tidak dapat dibatalkan. Seluruh data pelacakan klik (<code className="font-mono text-zinc-700">{deletingProject.id}</code>) dan riwayat metrik terkait akan dihapus secara permanen dari Cloudflare D1.
-                </p>
-              </div>
-            </div>
+      <ConfirmDialog
+        isOpen={Boolean(deletingProject)}
+        onClose={() => setDeletingProject(null)}
+        onConfirm={handleConfirmDelete}
+        variant="danger"
+        isLoading={isDeleting}
+        title={deletingProject ? `Hapus Project "${deletingProject.name}"?` : 'Hapus Project?'}
+        description={
+          <>
+            Tindakan ini tidak dapat dibatalkan. Seluruh data pelacakan klik (
+            <code className="font-mono text-zinc-700">{deletingProject?.id}</code>) dan riwayat metrik terkait akan dihapus secara permanen dari Cloudflare D1.
+          </>
+        }
+        confirmLabel="Ya, Hapus Project"
+      />
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={() => setDeletingProject(null)}
-                className="px-3.5 py-2 rounded-lg text-xs font-medium text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={handleConfirmDelete}
-                className="px-4 py-2 rounded-lg text-xs font-medium bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white flex items-center gap-1.5 cursor-pointer shadow-sm"
-              >
-                {isDeleting ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Menghapus...</span>
-                  </>
-                ) : (
-                  <>
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Ya, Hapus Project</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Modal Dialog: Konfirmasi Cabut Hak Akses Anggota Tim */}
+      <ConfirmDialog
+        isOpen={Boolean(memberPendingRemoval)}
+        onClose={() => setMemberPendingRemoval(null)}
+        onConfirm={confirmRemoveMember}
+        variant="danger"
+        isLoading={Boolean(deletingMemberId)}
+        title="Cabut Hak Akses Anggota?"
+        description={
+          <>
+            Pengguna <strong>{memberPendingRemoval?.name || 'ini'}</strong> akan langsung kehilangan akses ke workspace{' '}
+            <strong>{selectedProject?.name}</strong>.
+          </>
+        }
+        confirmLabel="Ya, Cabut Akses"
+      />
 
       {/* Modal: Undang Anggota Tim ke Workspace (RBAC) */}
-      {showInviteModal && selectedProject && (
-        <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200"
-          style={{ width: '100vw', height: '100vh', margin: 0, top: 0, left: 0, right: 0, bottom: 0 }}
-          onClick={() => setShowInviteModal(false)}
-        >
-          <div
-            className="bg-white border border-zinc-200 rounded-2xl w-full max-w-md flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="p-5 border-b border-zinc-100 flex items-center justify-between bg-zinc-50/70">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs">
-                  <UserPlus className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-zinc-900">
-                    Undang Anggota Tim
-                  </h3>
-                  <p className="text-[11px] text-zinc-500">
-                    Workspace: <strong>{selectedProject.name}</strong>
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowInviteModal(false)}
-                className="w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center text-sm font-bold cursor-pointer"
-              >
-                ✕
-              </button>
+      <Modal
+        isOpen={Boolean(showInviteModal && selectedProject)}
+        onClose={() => {
+          if (!isInviting) setShowInviteModal(false);
+        }}
+        closeOnBackdrop={!isInviting}
+        closeOnEsc={!isInviting}
+        hideCloseButton={isInviting}
+        size="md"
+        title={
+          <span className="flex items-center gap-3">
+            <span className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+              <UserPlus className="w-4 h-4" />
+            </span>
+            <span>Undang Anggota Tim</span>
+          </span>
+        }
+        description={selectedProject ? `Workspace: ${selectedProject.name}` : undefined}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              disabled={isInviting}
+              onClick={() => setShowInviteModal(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="invite-member-form"
+              isLoading={isInviting}
+              loadingText="Mengirim..."
+              leftIcon={<UserPlus className="w-3.5 h-3.5" />}
+            >
+              Kirim Undangan
+            </Button>
+          </>
+        }
+      >
+        <form id="invite-member-form" onSubmit={handleInviteMember} className="space-y-4 text-xs">
+          {inviteError && (
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
+              <span>{inviteError}</span>
             </div>
+          )}
 
-            <form onSubmit={handleInviteMember} className="p-5 space-y-4 text-xs">
-              {inviteError && (
-                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
-                  <span>{inviteError}</span>
-                </div>
-              )}
+          <Input
+            label="Email atau Username Pengguna"
+            type="text"
+            required
+            value={inviteIdentifier}
+            onChange={(e) => setInviteIdentifier(e.target.value)}
+            placeholder="Contoh: tim@agensi.com atau alex_dev"
+            hint="Pastikan pengguna tersebut telah memiliki akun di Firenalytics."
+            className="text-xs h-9"
+            autoFocus
+          />
 
-              <div className="space-y-1.5">
-                <label className="block font-semibold text-zinc-800">
-                  Email atau Username Pengguna
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={inviteIdentifier}
-                  onChange={(e) => setInviteIdentifier(e.target.value)}
-                  placeholder="Contoh: tim@agensi.com atau alex_dev"
-                  className="w-full px-3 py-2 text-xs border border-zinc-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-zinc-400 bg-white text-zinc-900"
-                  autoFocus
-                />
-                <p className="text-[11px] text-zinc-400">
-                  Pastikan pengguna tersebut telah memiliki akun di Firenalytics.
-                </p>
-              </div>
+          <Select
+            label="Peran & Hak Akses"
+            value={inviteRole}
+            onChange={(e) => setInviteRole(e.target.value as 'editor' | 'viewer')}
+            options={[
+              {
+                value: 'editor',
+                label: 'Editor — Akses Operasional Penuh (Hubungkan Akun, Link-in-Bio, Sinkronisasi)',
+              },
+              {
+                value: 'viewer',
+                label: 'Viewer — Akses Lihat Saja (Melihat Grafik & Unduh Laporan)',
+              },
+            ]}
+            className="text-xs h-9"
+          />
 
-              <div className="space-y-1.5">
-                <label className="block font-semibold text-zinc-800">
-                  Peran &amp; Hak Akses
-                </label>
-                <select
-                  value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as 'editor' | 'viewer')}
-                  className="w-full px-3 py-2 text-xs border border-zinc-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-zinc-400 bg-white text-zinc-900 cursor-pointer"
-                >
-                  <option value="editor">Editor — Akses Operasional Penuh (Hubungkan Akun, Link-in-Bio, Sinkronisasi)</option>
-                  <option value="viewer">Viewer — Akses Lihat Saja (Melihat Grafik &amp; Unduh Laporan)</option>
-                </select>
-              </div>
-
-              <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-200 text-zinc-600 text-[11px] leading-relaxed">
-                Anggota yang diundang akan langsung dapat memilih workspace <strong>{selectedProject.name}</strong> di menu samping (Sidebar) setelah undangan terkirim.
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
-                <button
-                  type="button"
-                  onClick={() => setShowInviteModal(false)}
-                  className="px-4 py-2 rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-50 font-semibold cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={isInviting}
-                  className="px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
-                >
-                  {isInviting ? <RotateCw className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />}
-                  <span>{isInviting ? 'Mengirim...' : 'Kirim Undangan'}</span>
-                </button>
-              </div>
-            </form>
+          <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-600 text-[11px] leading-relaxed">
+            Anggota yang diundang akan langsung dapat memilih workspace <strong>{selectedProject?.name}</strong> di menu samping (Sidebar) setelah undangan terkirim.
           </div>
-        </div>
-      )}
+        </form>
+      </Modal>
     </div>
   );
 }

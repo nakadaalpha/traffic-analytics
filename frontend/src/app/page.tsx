@@ -169,7 +169,7 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           {/* Logo & Brand */}
           <Link href="/" className="flex items-center space-x-3 group cursor-pointer">
-            <span className="p-1.5 rounded-lg bg-zinc-900 text-white shadow-xs group-hover:scale-105 transition-transform duration-200">
+            <span className="p-1.5 rounded-lg bg-zinc-900 text-white shadow-card group-hover:scale-105 transition-transform duration-200">
               <Zap className="w-5 h-5" />
             </span>
             <div className="flex items-center gap-2">
@@ -193,13 +193,13 @@ export default function LandingPage() {
                   onClick={(e) => handleSmoothScroll(e, link.id)}
                   className={`px-3 py-1.5 rounded-lg transition-all duration-200 relative ${
                     isActive
-                      ? "text-zinc-900 bg-zinc-100 font-bold shadow-2xs"
+                      ? "text-zinc-900 bg-zinc-100 font-bold shadow-card"
                       : "text-zinc-600 hover:text-zinc-900 hover:bg-zinc-50"
                   }`}
                 >
                   <span>{link.label}</span>
                   {isActive && (
-                    <span className="absolute -bottom-1 left-3 right-3 h-0.5 bg-zinc-900 rounded-full animate-in fade-in zoom-in-95 duration-200" />
+                    <span className="absolute -bottom-1 left-3 right-3 h-0.5 bg-zinc-900 rounded-full animate-ui-scale-in" />
                   )}
                 </a>
               );
@@ -215,7 +215,7 @@ export default function LandingPage() {
                 </span>
                 <Link
                   href="/dashboard"
-                  className="px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-[0.98]"
+                  className="px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-all flex items-center gap-1.5 shadow-card cursor-pointer active:scale-[0.98]"
                 >
                   <span>Buka Dashboard</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -231,7 +231,7 @@ export default function LandingPage() {
                 </Link>
                 <Link
                   href="/register"
-                  className="px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-[0.98]"
+                  className="px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-all flex items-center gap-1.5 shadow-card cursor-pointer active:scale-[0.98]"
                 >
                   <span>Daftar Gratis</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -244,9 +244,9 @@ export default function LandingPage() {
 
       {/* 2. Hero Section (Value Proposition Berbasis Hasil Nyata) */}
       <section id="overview" className="pt-14 sm:pt-20 pb-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full text-center">
-        <div className="space-y-6 max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700">
+        <div className="space-y-6 max-w-4xl mx-auto animate-ui-slide-up">
           {/* Eyebrow Badge */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-semibold shadow-2xs hover:border-zinc-300 transition-colors">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-semibold shadow-card hover:border-zinc-300 transition-colors">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
@@ -276,7 +276,7 @@ export default function LandingPage() {
             <a
               href="#how-it-works"
               onClick={(e) => handleSmoothScroll(e, "how-it-works")}
-              className="px-5 py-3 rounded-xl bg-white hover:bg-zinc-100 text-zinc-800 font-semibold text-xs sm:text-sm border border-zinc-200 transition-all flex items-center gap-2 shadow-2xs cursor-pointer active:scale-[0.98]"
+              className="px-5 py-3 rounded-xl bg-white hover:bg-zinc-100 text-zinc-800 font-semibold text-xs sm:text-sm border border-zinc-200 transition-all flex items-center gap-2 shadow-card cursor-pointer active:scale-[0.98]"
             >
               <span>Pelajari Cara Kerja</span>
             </a>
@@ -324,7 +324,7 @@ export default function LandingPage() {
                 onClick={() => setMockupTab("executive")}
                 className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                   mockupTab === "executive"
-                    ? "bg-white text-zinc-900 shadow-xs"
+                    ? "bg-white text-zinc-900 shadow-card"
                     : "text-zinc-500 hover:text-zinc-900"
                 }`}
               >
@@ -335,7 +335,7 @@ export default function LandingPage() {
                 onClick={() => setMockupTab("leads")}
                 className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                   mockupTab === "leads"
-                    ? "bg-white text-zinc-900 shadow-xs"
+                    ? "bg-white text-zinc-900 shadow-card"
                     : "text-zinc-500 hover:text-zinc-900"
                 }`}
               >
@@ -346,7 +346,7 @@ export default function LandingPage() {
                 onClick={() => setMockupTab("social")}
                 className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                   mockupTab === "social"
-                    ? "bg-white text-zinc-900 shadow-xs"
+                    ? "bg-white text-zinc-900 shadow-card"
                     : "text-zinc-500 hover:text-zinc-900"
                 }`}
               >
@@ -362,7 +362,7 @@ export default function LandingPage() {
 
           {/* Tab 1: Divisi Manajemen (Executive Cockpit) */}
           {mockupTab === "executive" && (
-            <div className="space-y-4 animate-in fade-in zoom-in-95 duration-200">
+            <div className="space-y-4 animate-ui-scale-in">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-200 space-y-1">
                   <div className="flex items-center justify-between text-zinc-500 text-xs">
@@ -420,7 +420,7 @@ export default function LandingPage() {
 
           {/* Tab 2: Divisi Penjualan (CRM Leads) */}
           {mockupTab === "leads" && (
-            <div className="space-y-3 animate-in fade-in zoom-in-95 duration-200">
+            <div className="space-y-3 animate-ui-scale-in">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200">
                   <div className="text-xs text-zinc-500">Prospek Belum Dihubungi</div>
@@ -445,7 +445,7 @@ export default function LandingPage() {
                   <div className="flex items-center gap-2.5">
                     <span className="px-1.5 py-0.5 rounded bg-pink-100 text-pink-700 font-bold text-[10px]">Instagram</span>
                     <span className="font-bold text-zinc-900">@mitra.bisnis</span>
-                    <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">🔥 Hot Lead</span>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">🔥 Hot Lead</span>
                   </div>
                   <span className="text-[10px] font-mono text-zinc-400">4 menit lalu</span>
                 </div>
@@ -461,7 +461,7 @@ export default function LandingPage() {
 
           {/* Tab 3: Divisi Pemasaran (Media Sosial) */}
           {mockupTab === "social" && (
-            <div className="space-y-4 animate-in fade-in zoom-in-95 duration-200">
+            <div className="space-y-4 animate-ui-scale-in">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 rounded-xl border border-zinc-200 bg-zinc-50">
                   <div className="text-xs font-bold text-red-600 flex items-center gap-1.5">
@@ -539,7 +539,7 @@ export default function LandingPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Pilar 1: Divisi Penjualan & Tim CRM */}
           <RevealOnScroll delay={100}>
-            <div className="p-6 sm:p-7 rounded-2xl bg-white border border-zinc-200 shadow-xs flex flex-col justify-between hover:border-zinc-300 hover:shadow-lg transition-all duration-300 h-full space-y-5">
+            <div className="p-6 sm:p-7 rounded-2xl bg-white border border-zinc-200 shadow-card flex flex-col justify-between hover:border-zinc-300 hover:shadow-lg transition-all duration-300 h-full space-y-5">
               <div className="space-y-4">
                 <div className="p-3 rounded-xl bg-amber-50 text-amber-700 w-fit border border-amber-200">
                   <MessageSquare className="w-6 h-6 text-amber-600" />
@@ -573,7 +573,7 @@ export default function LandingPage() {
 
           {/* Pilar 2: Divisi Pemasaran & Tim Konten */}
           <RevealOnScroll delay={200}>
-            <div className="p-6 sm:p-7 rounded-2xl bg-white border border-zinc-200 shadow-xs flex flex-col justify-between hover:border-zinc-300 hover:shadow-lg transition-all duration-300 h-full space-y-5">
+            <div className="p-6 sm:p-7 rounded-2xl bg-white border border-zinc-200 shadow-card flex flex-col justify-between hover:border-zinc-300 hover:shadow-lg transition-all duration-300 h-full space-y-5">
               <div className="space-y-4">
                 <div className="p-3 rounded-xl bg-indigo-50 text-indigo-700 w-fit border border-indigo-200">
                   <PlaySquare className="w-6 h-6 text-indigo-600" />
@@ -607,7 +607,7 @@ export default function LandingPage() {
 
           {/* Pilar 3: Divisi Manajemen & Pemilik Bisnis */}
           <RevealOnScroll delay={300}>
-            <div className="p-6 sm:p-7 rounded-2xl bg-white border border-zinc-200 shadow-xs flex flex-col justify-between hover:border-zinc-300 hover:shadow-lg transition-all duration-300 h-full space-y-5">
+            <div className="p-6 sm:p-7 rounded-2xl bg-white border border-zinc-200 shadow-card flex flex-col justify-between hover:border-zinc-300 hover:shadow-lg transition-all duration-300 h-full space-y-5">
               <div className="space-y-4">
                 <div className="p-3 rounded-xl bg-emerald-50 text-emerald-700 w-fit border border-emerald-200">
                   <BarChart3 className="w-6 h-6 text-emerald-600" />
@@ -660,7 +660,7 @@ export default function LandingPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Kolom Sebelum */}
           <RevealOnScroll delay={100}>
-            <div className="p-6 rounded-2xl bg-white border border-rose-200/80 shadow-xs space-y-4">
+            <div className="p-6 rounded-2xl bg-white border border-rose-200/80 shadow-card space-y-4">
               <div className="flex items-center gap-2 text-rose-700 font-bold text-sm border-b border-rose-100 pb-3">
                 <XCircle className="w-5 h-5 text-rose-600" />
                 <span>Tanpa Firenalytics (Cara Lama yang Melelahkan)</span>
@@ -688,7 +688,7 @@ export default function LandingPage() {
 
           {/* Kolom Sesudah */}
           <RevealOnScroll delay={200}>
-            <div className="p-6 rounded-2xl bg-emerald-50/50 border border-emerald-200 shadow-xs space-y-4">
+            <div className="p-6 rounded-2xl bg-emerald-50/50 border border-emerald-200 shadow-card space-y-4">
               <div className="flex items-center gap-2 text-emerald-800 font-bold text-sm border-b border-emerald-100 pb-3">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                 <span>Dengan Firenalytics (Ekosistem Terintegrasi)</span>
@@ -737,7 +737,7 @@ export default function LandingPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           <RevealOnScroll delay={100}>
-            <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-3 hover:border-zinc-300 hover:shadow-md transition-all duration-300 h-full">
+            <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-card space-y-3 hover:border-zinc-300 hover:shadow-md transition-all duration-300 h-full">
               <div className="w-8 h-8 rounded-full bg-zinc-900 text-white font-bold text-xs flex items-center justify-center">
                 1
               </div>
@@ -751,7 +751,7 @@ export default function LandingPage() {
           </RevealOnScroll>
 
           <RevealOnScroll delay={200}>
-            <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-3 hover:border-zinc-300 hover:shadow-md transition-all duration-300 h-full">
+            <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-card space-y-3 hover:border-zinc-300 hover:shadow-md transition-all duration-300 h-full">
               <div className="w-8 h-8 rounded-full bg-zinc-900 text-white font-bold text-xs flex items-center justify-center">
                 2
               </div>
@@ -765,7 +765,7 @@ export default function LandingPage() {
           </RevealOnScroll>
 
           <RevealOnScroll delay={300}>
-            <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-xs space-y-3 hover:border-zinc-300 hover:shadow-md transition-all duration-300 h-full">
+            <div className="p-6 rounded-2xl bg-white border border-zinc-200 shadow-card space-y-3 hover:border-zinc-300 hover:shadow-md transition-all duration-300 h-full">
               <div className="w-8 h-8 rounded-full bg-zinc-900 text-white font-bold text-xs flex items-center justify-center">
                 3
               </div>
@@ -815,7 +815,7 @@ export default function LandingPage() {
                     />
                   </button>
                   {isOpen && (
-                    <div className="px-4 pb-4 sm:px-5 sm:pb-5 text-xs text-zinc-600 leading-relaxed border-t border-zinc-100 pt-3 animate-in fade-in duration-200">
+                    <div className="px-4 pb-4 sm:px-5 sm:pb-5 text-xs text-zinc-600 leading-relaxed border-t border-zinc-100 pt-3 animate-ui-fade-in">
                       {item.a}
                     </div>
                   )}

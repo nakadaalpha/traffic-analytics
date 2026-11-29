@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { ShieldAlert, Clock, LogOut, ShieldCheck } from 'lucide-react';
+import { Button, Modal } from '@/components/ui';
 
 interface SessionTimeoutModalProps {
   isOpen: boolean;
@@ -12,6 +13,9 @@ interface SessionTimeoutModalProps {
   isExtending?: boolean;
 }
 
+/**
+ * Security idle warning modal prompting the user to extend or end their session.
+ */
 export default function SessionTimeoutModal({
   isOpen,
   remainingSeconds,
@@ -20,19 +24,42 @@ export default function SessionTimeoutModal({
   onLogoutNow,
   isExtending = false,
 }: SessionTimeoutModalProps) {
-  if (!isOpen) return null;
-
   const pct = Math.max(0, Math.min(100, (remainingSeconds / totalWarningSeconds) * 100));
   const isUrgent = remainingSeconds <= 15;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="session-timeout-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/70 backdrop-blur-sm animate-in fade-in duration-200"
+    <Modal
+      isOpen={isOpen}
+      onClose={isExtending ? () => {} : onStayLoggedIn}
+      closeOnBackdrop={false}
+      closeOnEsc={!isExtending}
+      hideCloseButton
+      size="md"
+      footer={
+        <div className="w-full flex flex-col-reverse sm:flex-row items-center justify-end gap-2.5">
+          <Button
+            variant="ghost"
+            onClick={onLogoutNow}
+            disabled={isExtending}
+            leftIcon={<LogOut className="w-3.5 h-3.5" />}
+            className="w-full sm:w-auto"
+          >
+            Keluar Sekarang
+          </Button>
+          <Button
+            variant="primary"
+            onClick={onStayLoggedIn}
+            isLoading={isExtending}
+            loadingText="Memperpanjang..."
+            leftIcon={<ShieldCheck className="w-4 h-4 text-emerald-400" />}
+            className="w-full sm:w-auto"
+          >
+            Tetap Masuk
+          </Button>
+        </div>
+      }
     >
-      <div className="w-full max-w-md bg-white border border-zinc-200 rounded-2xl p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-200">
+      <div className="space-y-5">
         {/* Header Icon & Title */}
         <div className="flex items-start gap-3.5">
           <div
@@ -42,10 +69,10 @@ export default function SessionTimeoutModal({
                 : 'bg-amber-50 border-amber-200 text-amber-600'
             }`}
           >
-            <ShieldAlert className="w-6 h-6" />
+            <ShieldAlert className="w-6 h-6" aria-hidden="true" />
           </div>
           <div className="space-y-1">
-            <h3 id="session-timeout-title" className="text-base font-bold text-zinc-900 tracking-tight">
+            <h3 className="text-base font-bold text-zinc-900 tracking-tight">
               Sesi Anda Akan Berakhir
             </h3>
             <p className="text-xs text-zinc-500 leading-relaxed">
@@ -82,31 +109,8 @@ export default function SessionTimeoutModal({
             />
           </div>
         </div>
-
-        {/* Action Buttons */}
-        <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2.5 pt-2">
-          <button
-            type="button"
-            onClick={onLogoutNow}
-            disabled={isExtending}
-            className="w-full sm:w-auto px-4 py-2 text-xs font-semibold text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Keluar Sekarang</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onStayLoggedIn}
-            disabled={isExtending}
-            className="w-full sm:w-auto px-5 py-2.5 text-xs font-bold text-white bg-zinc-900 hover:bg-zinc-800 active:scale-[0.98] rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-          >
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>{isExtending ? 'Memperpanjang...' : 'Tetap Masuk'}</span>
-          </button>
-        </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 

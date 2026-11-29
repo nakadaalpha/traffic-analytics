@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
-import { createPortal } from 'react-dom';
 import { useAuth } from '@/context/AuthContext';
 import {
   Chart as ChartJS,
@@ -62,6 +61,15 @@ import {
   X
 } from 'lucide-react';
 import { useProject } from '@/context/ProjectContext';
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  Input,
+  Modal,
+  PageHeader,
+  useToast,
+} from '@/components/ui';
 
 ChartJS.register(
   CategoryScale,
@@ -396,6 +404,9 @@ export default function SocialMediaPage() {
   const [connectingPlatform, setConnectingPlatform] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
+  const [pendingDeleteLinkId, setPendingDeleteLinkId] = useState<string | null>(null);
+  const [pendingDisconnectConnId, setPendingDisconnectConnId] = useState<string | null>(null);
+  const toast = useToast();
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // State Ubah Label Akun & Modal Hubungkan Akun Baru
@@ -659,7 +670,7 @@ export default function SocialMediaPage() {
   const handleCreateLink = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!linkForm.title || !linkForm.targetUrl) {
-      alert('Judul tautan dan URL tujuan wajib diisi.');
+      toast.error('Judul tautan dan URL tujuan wajib diisi.');
       return;
     }
 
@@ -678,17 +689,16 @@ export default function SocialMediaPage() {
       if (res.ok && json.success) {
         setIsLinkModalOpen(false);
         setLinkForm({ platform: 'instagram', title: '', targetUrl: '', campaignName: '' });
-        setNotification({
-          type: 'success',
-          message: 'Tautan pelacak Link-in-Bio berhasil dibuat dan siap disalin!',
-        });
+        const msg = 'Tautan pelacak Link-in-Bio berhasil dibuat dan siap disalin!';
+        setNotification({ type: 'success', message: msg });
+        toast.success(msg);
         await fetchCampaignLinks();
         await fetchAttribution();
       } else {
-        alert(json.error || 'Gagal membuat tautan pelacak');
+        toast.error(json.error || 'Gagal membuat tautan pelacak');
       }
     } catch (err: any) {
-      alert(err.message || 'Terjadi kesalahan saat membuat tautan');
+      toast.error(err.message || 'Terjadi kesalahan saat membuat tautan');
     } finally {
       setIsCreatingLink(false);
     }
@@ -715,35 +725,42 @@ export default function SocialMediaPage() {
           type: 'success',
           message: 'Label akun berhasil diperbarui.',
         });
+        toast.success('Label akun berhasil diperbarui.');
       } else {
-        alert(json.error || 'Gagal mengubah label akun');
+        toast.error(json.error || 'Gagal mengubah label akun');
       }
     } catch (err: any) {
-      alert(err.message || 'Gagal mengubah label akun');
+      toast.error(err.message || 'Gagal mengubah label akun');
     } finally {
       setSavingLabel(false);
     }
   };
 
-  // Handler: Hapus tautan pelacak
-  const handleDeleteLink = async (id: string) => {
-    if (!confirm('Hapus tautan pelacak kampanye ini?')) return;
-    setDeletingLinkId(id);
+  // Handler: Hapus tautan pelacak (via ConfirmDialog)
+  const handleDeleteLink = (id: string) => {
+    setPendingDeleteLinkId(id);
+  };
+
+  const confirmDeleteLink = async () => {
+    if (!pendingDeleteLinkId) return;
+    setDeletingLinkId(pendingDeleteLinkId);
     try {
-      const res = await fetch(`/api/composio/links/${id}`, {
+      const res = await fetch(`/api/composio/links/${pendingDeleteLinkId}`, {
         method: 'DELETE',
         headers: getAuthHeaders(),
         credentials: 'include',
       });
       const json = await res.json();
       if (res.ok && json.success) {
+        toast.success('Tautan pelacak berhasil dihapus.');
+        setPendingDeleteLinkId(null);
         await fetchCampaignLinks();
         await fetchAttribution();
       } else {
-        alert(json.error || 'Gagal menghapus tautan');
+        toast.error(json.error || 'Gagal menghapus tautan');
       }
     } catch (err: any) {
-      alert(err.message || 'Gagal menghapus tautan');
+      toast.error(err.message || 'Gagal menghapus tautan');
     } finally {
       setDeletingLinkId(null);
     }
@@ -997,15 +1014,17 @@ export default function SocialMediaPage() {
     }
   };
 
-  // Handler: Putuskan koneksi akun
-  const handleDisconnect = async (connId: string) => {
-    if (!confirm('Apakah Anda yakin ingin memutuskan koneksi akun ini? Riwayat metrik akan dihapus.')) {
-      return;
-    }
+  // Handler: Putuskan koneksi akun (via ConfirmDialog)
+  const handleDisconnect = (connId: string) => {
+    setPendingDisconnectConnId(connId);
+  };
 
-    setDisconnectingId(connId);
+  const confirmDisconnect = async () => {
+    if (!pendingDisconnectConnId) return;
+
+    setDisconnectingId(pendingDisconnectConnId);
     try {
-      const res = await fetch(`/api/composio/connections/${connId}`, {
+      const res = await fetch(`/api/composio/connections/${pendingDisconnectConnId}`, {
         method: 'DELETE',
         headers: getAuthHeaders(),
         credentials: 'include',
@@ -1016,20 +1035,19 @@ export default function SocialMediaPage() {
         throw new Error(json.error || 'Gagal memutuskan koneksi');
       }
 
-      setNotification({
-        type: 'success',
-        message: 'Koneksi akun media sosial berhasil diputuskan.',
-      });
+      const msg = 'Koneksi akun media sosial berhasil diputuskan.';
+      setNotification({ type: 'success', message: msg });
+      toast.success(msg);
+      setPendingDisconnectConnId(null);
       await fetchConnections();
       await fetchMetrics();
       await fetchInsights();
       await fetchAttribution();
       await fetchCampaignLinks();
     } catch (err: any) {
-      setNotification({
-        type: 'error',
-        message: err.message || 'Gagal memutuskan koneksi.',
-      });
+      const errMsg = err.message || 'Gagal memutuskan koneksi.';
+      setNotification({ type: 'error', message: errMsg });
+      toast.error(errMsg);
     } finally {
       setDisconnectingId(null);
     }
@@ -1126,97 +1144,96 @@ export default function SocialMediaPage() {
   return (
     <div className="space-y-6">
       {/* Unified Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="w-8 h-8 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-900 flex items-center justify-center shrink-0">
-              <Share2 className="w-4 h-4" />
-            </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900">
-              Analitik Media Sosial
-            </h1>
+      <PageHeader
+        title="Analitik Media Sosial"
+        description="Pantau performa, pertumbuhan audiens, dan interaksi konten dari seluruh akun media sosial Anda."
+        badge={
+          <div className="flex items-center gap-2 flex-wrap">
             {currentProject && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-zinc-100 text-zinc-700 border border-zinc-200">
+              <Badge variant="neutral" size="md">
                 <Building2 className="w-3 h-3 text-zinc-500" />
                 <span>{currentProject.name}</span>
-              </span>
+              </Badge>
             )}
             {isViewer && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200" title="Anda hanya memiliki izin melihat. Tidak dapat menambah/mengedit akun.">
+              <Badge
+                variant="warning"
+                size="sm"
+                title="Anda hanya memiliki izin melihat. Tidak dapat menambah/mengedit akun."
+              >
                 <Lock className="w-2.5 h-2.5 text-amber-600" />
-                Mode Viewer
-              </span>
+                <span>Mode Viewer</span>
+              </Badge>
             )}
           </div>
-          <p className="text-xs text-zinc-500 leading-relaxed pl-10.5">
-            Pantau performa, pertumbuhan audiens, dan interaksi konten dari seluruh akun media sosial Anda.
-          </p>
-        </div>
+        }
+        actions={
+          <>
+            {/* Account Selector jika terdapat akun terhubung */}
+            {connections.filter((c) => c.status === 'ACTIVE').length > 0 && (
+              <div className="h-9 flex items-center gap-2 bg-white border border-zinc-200 rounded-xl px-3 shadow-card">
+                <FolderOpen className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                <select
+                  value={selectedConnectionId || metricsData?.summary?.connectionId || ''}
+                  onChange={(e) => {
+                    const newId = e.target.value;
+                    handleSelectConnection(newId);
+                  }}
+                  className="bg-transparent text-xs font-semibold text-zinc-800 focus:outline-none cursor-pointer pr-1"
+                >
+                  {connections
+                    .filter((c) => c.status === 'ACTIVE')
+                    .map((conn) => (
+                      <option key={conn.id} value={conn.id}>
+                        {conn.platform.toUpperCase()}
+                        {conn.account_label ? ` [${conn.account_label}]` : ''}: {conn.account_handle || 'Akun Terhubung'}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-          {/* Account Selector jika terdapat akun terhubung */}
-          {connections.filter((c) => c.status === 'ACTIVE').length > 0 && (
-            <div className="h-9 flex items-center gap-2 bg-white border border-zinc-200 rounded-lg px-3 shadow-xs">
-              <FolderOpen className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            {/* Period Selector (Filter Rentang Waktu) */}
+            <div className="h-9 flex items-center gap-2 bg-white border border-zinc-200 rounded-xl px-3 shadow-card">
+              <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               <select
-                value={selectedConnectionId || metricsData?.summary?.connectionId || ''}
-                onChange={(e) => {
-                  const newId = e.target.value;
-                  handleSelectConnection(newId);
-                }}
+                value={periodFilter}
+                onChange={(e) => setPeriodFilter(e.target.value)}
                 className="bg-transparent text-xs font-semibold text-zinc-800 focus:outline-none cursor-pointer pr-1"
+                title="Filter rentang waktu metrik analitik"
               >
-                {connections
-                  .filter((c) => c.status === 'ACTIVE')
-                  .map((conn) => (
-                    <option key={conn.id} value={conn.id}>
-                      {conn.platform.toUpperCase()}
-                      {conn.account_label ? ` [${conn.account_label}]` : ''}: {conn.account_handle || 'Akun Terhubung'}
-                    </option>
-                  ))}
+                <option value="7d">7 Hari Terakhir</option>
+                <option value="30d">30 Hari Terakhir</option>
+                <option value="this_month">Bulan Ini</option>
+                <option value="last_month">Bulan Lalu</option>
+                <option value="all">Semua Waktu</option>
+                <option value="custom">Kustom Rentang...</option>
               </select>
             </div>
-          )}
 
-          {/* Period Selector (Filter Rentang Waktu) */}
-          <div className="h-9 flex items-center gap-2 bg-white border border-zinc-200 rounded-lg px-3 shadow-xs">
-            <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-            <select
-              value={periodFilter}
-              onChange={(e) => setPeriodFilter(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-zinc-800 focus:outline-none cursor-pointer pr-1"
-              title="Filter rentang waktu metrik analitik"
+            <Link
+              href="/dashboard/leads"
+              className="h-9 px-3 text-xs bg-white border border-zinc-200 hover:bg-zinc-50 hover:border-zinc-300 text-zinc-700 font-medium rounded-xl transition-all flex items-center gap-1.5 shadow-card"
+              title="Buka Inbox Leads & Pesan Masuk (WhatsApp, IG DM, Messenger, Gmail)"
             >
-              <option value="7d">7 Hari Terakhir</option>
-              <option value="30d">30 Hari Terakhir</option>
-              <option value="this_month">Bulan Ini</option>
-              <option value="last_month">Bulan Lalu</option>
-              <option value="all">Semua Waktu</option>
-              <option value="custom">Kustom Rentang...</option>
-            </select>
-          </div>
+              <MessageCircle className="w-3.5 h-3.5 text-blue-600" />
+              <span>Leads &amp; DM</span>
+            </Link>
 
-          <Link
-            href="/dashboard/leads"
-            className="h-9 px-3 text-xs bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-700 font-medium rounded-lg transition-all flex items-center gap-1.5 shadow-xs"
-            title="Buka Inbox Leads & Pesan Masuk (WhatsApp, IG DM, Messenger, Gmail)"
-          >
-            <MessageCircle className="w-3.5 h-3.5 text-blue-600" />
-            <span>Leads & DM</span>
-          </Link>
-
-          <button
-            type="button"
-            onClick={handleManualSync}
-            disabled={isSyncing}
-            className="h-9 px-3.5 text-xs bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-medium rounded-lg transition-all cursor-pointer flex items-center gap-1.5 shadow-xs active:scale-[0.98]"
-            title="Segarkan data analitik secara manual"
-          >
-            <RotateCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-emerald-400' : ''}`} />
-            <span>{isSyncing ? 'Menyinkronkan...' : 'Segarkan Data'}</span>
-          </button>
-        </div>
-      </div>
+            <Button
+              variant="primary"
+              size="md"
+              onClick={handleManualSync}
+              isLoading={isSyncing}
+              loadingText="Menyinkronkan..."
+              leftIcon={<RotateCw className="w-3.5 h-3.5" />}
+              title="Segarkan data analitik secara manual"
+            >
+              Segarkan Data
+            </Button>
+          </>
+        }
+      />
 
       {/* Strip Rentang Tanggal Kustom */}
       {periodFilter === 'custom' && (
@@ -1286,9 +1303,9 @@ export default function SocialMediaPage() {
 
       {/* Empty State Banner: Workspace Belum Memiliki Akun Terhubung */}
       {!loading && connections.length === 0 && (
-        <div className="bg-gradient-to-r from-indigo-50/80 via-blue-50/50 to-zinc-50 border border-indigo-100 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-2xs">
+        <div className="bg-gradient-to-r from-indigo-50/80 via-blue-50/50 to-zinc-50 border border-indigo-100 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-card">
           <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs mt-0.5">
+            <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-card mt-0.5">
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="space-y-1">
@@ -1306,7 +1323,7 @@ export default function SocialMediaPage() {
               const el = document.getElementById('platforms-integration-section');
               if (el) el.scrollIntoView({ behavior: 'smooth' });
             }}
-            className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shrink-0 transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shrink-0 transition-all shadow-card cursor-pointer flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Hubungkan Akun Baru</span>
@@ -1317,7 +1334,7 @@ export default function SocialMediaPage() {
       {/* KPI Highlight Summary Cards (Dinamis Real-Time) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Total Followers / Subscribers */}
-        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-xs space-y-1">
+        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-card space-y-1">
           <div className="flex items-center justify-between text-zinc-500">
             <span className="text-xs font-medium">Total {followerLabel}</span>
             <Users className="w-4 h-4 text-zinc-400" />
@@ -1334,7 +1351,7 @@ export default function SocialMediaPage() {
         </div>
 
         {/* Card 2: Total Penayangan (Views) */}
-        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-xs space-y-1">
+        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-card space-y-1">
           <div className="flex items-center justify-between text-zinc-500">
             <span className="text-xs font-medium">Total Penayangan (Views)</span>
             <Eye className="w-4 h-4 text-zinc-400" />
@@ -1350,7 +1367,7 @@ export default function SocialMediaPage() {
         </div>
 
         {/* Card 3: Total Konten Terbit */}
-        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-xs space-y-1">
+        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-card space-y-1">
           <div className="flex items-center justify-between text-zinc-500">
             <span className="text-xs font-medium">Total {contentLabel} Terbit</span>
             <PlaySquare className="w-4 h-4 text-zinc-400" />
@@ -1366,7 +1383,7 @@ export default function SocialMediaPage() {
         </div>
 
         {/* Card 4: Sinkronisasi Terakhir */}
-        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-xs space-y-1">
+        <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-card space-y-1">
           <div className="flex items-center justify-between text-zinc-500">
             <span className="text-xs font-medium">Sinkronisasi Terakhir</span>
             <Clock className="w-4 h-4 text-zinc-400" />
@@ -1384,7 +1401,7 @@ export default function SocialMediaPage() {
       </div>
 
       {/* Visualisasi Tren Analitik */}
-      <div className="bg-white border border-zinc-200 rounded-xl shadow-xs overflow-hidden">
+      <div className="bg-white border border-zinc-200 rounded-xl shadow-card overflow-hidden">
         {/* Card Header & Controls */}
         <div className="p-5 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white">
           <div className="space-y-1">
@@ -1406,13 +1423,13 @@ export default function SocialMediaPage() {
 
           <div className="flex items-center gap-2 self-start sm:self-auto">
             {/* Metric Switcher Segmented Control */}
-            <div className="flex items-center bg-white border border-zinc-200 rounded-lg p-0.5 shadow-xs text-xs">
+            <div className="flex items-center bg-white border border-zinc-200 rounded-lg p-0.5 shadow-card text-xs">
               <button
                 type="button"
                 onClick={() => setChartMetric('subscribers')}
                 className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
                   chartMetric === 'subscribers'
-                    ? 'bg-zinc-900 text-white shadow-xs font-semibold'
+                    ? 'bg-zinc-900 text-white shadow-card font-semibold'
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
@@ -1423,7 +1440,7 @@ export default function SocialMediaPage() {
                 onClick={() => setChartMetric('views')}
                 className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
                   chartMetric === 'views'
-                    ? 'bg-zinc-900 text-white shadow-xs font-semibold'
+                    ? 'bg-zinc-900 text-white shadow-card font-semibold'
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
@@ -1450,7 +1467,7 @@ export default function SocialMediaPage() {
       {/* ============================================================= */}
       {/* SEKSI: Intelijensi Konten & Analisis Sentimen AI */}
       {/* ============================================================= */}
-      <div className="bg-white border border-zinc-200 rounded-xl shadow-xs overflow-hidden">
+      <div className="bg-white border border-zinc-200 rounded-xl shadow-card overflow-hidden">
         {/* Section Header */}
         <div className="p-5 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white">
           <div className="space-y-1">
@@ -1473,7 +1490,7 @@ export default function SocialMediaPage() {
               type="button"
               onClick={handleRefreshInsights}
               disabled={insightsRefreshing || insightsLoading}
-              className="px-3.5 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-[0.98] disabled:opacity-50"
+              className="px-3.5 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-card active:scale-[0.98] disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-zinc-500 ${insightsRefreshing ? 'animate-spin' : ''}`} />
               <span>{insightsRefreshing ? 'Menganalisis...' : 'Perbarui Analisis AI'}</span>
@@ -1485,7 +1502,7 @@ export default function SocialMediaPage() {
         <div className="p-5 border-b border-zinc-200 bg-zinc-50/50">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {/* KPI 1: Skor Sentimen Komunitas */}
-            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-2xs space-y-2">
+            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-card space-y-2">
               <div className="flex items-center justify-between text-zinc-500 text-xs">
                 <span>Skor Sentimen Audiens</span>
                 <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -1528,7 +1545,7 @@ export default function SocialMediaPage() {
             </div>
 
             {/* KPI 2: Waktu Unggah Terbaik (Prime Time) */}
-            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-2xs space-y-2">
+            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-card space-y-2">
               <div className="flex items-center justify-between text-zinc-500 text-xs">
                 <span>Jadwal Unggahan Emas</span>
                 <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
@@ -1548,7 +1565,7 @@ export default function SocialMediaPage() {
             </div>
 
             {/* KPI 3: Tolok Ukur Kinerja (Engagement Benchmark) */}
-            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-2xs space-y-2">
+            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-card space-y-2">
               <div className="flex items-center justify-between text-zinc-500 text-xs">
                 <span>Rasio Keterlibatan Rata-rata</span>
                 <div className="w-7 h-7 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center">
@@ -1692,7 +1709,7 @@ export default function SocialMediaPage() {
                 return (
                   <div
                     key={rec.id}
-                    className="p-4 rounded-xl bg-white border border-zinc-200 shadow-2xs space-y-2.5 flex flex-col justify-between"
+                    className="p-4 rounded-xl bg-white border border-zinc-200 shadow-card space-y-2.5 flex flex-col justify-between"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
@@ -1741,7 +1758,7 @@ export default function SocialMediaPage() {
       {/* ============================================================= */}
       {/* SEKSI: Atribusi Trafik & Konversi Media Sosial (Cross-Platform Attribution) */}
       {/* ============================================================= */}
-      <div className="bg-white border border-zinc-200 rounded-xl shadow-xs overflow-hidden">
+      <div className="bg-white border border-zinc-200 rounded-xl shadow-card overflow-hidden">
         {/* Section Header */}
         <div className="p-5 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white">
           <div className="space-y-1">
@@ -1760,7 +1777,7 @@ export default function SocialMediaPage() {
             <button
               type="button"
               onClick={() => setIsLinkModalOpen(true)}
-              className="px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-[0.98] self-start sm:self-auto"
+              className="px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-card active:scale-[0.98] self-start sm:self-auto"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Buat Tautan Pelacak (Link-in-Bio)</span>
@@ -1777,7 +1794,7 @@ export default function SocialMediaPage() {
         <div className="p-5 border-b border-zinc-200 bg-zinc-50/50">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* KPI 1: Total Klik Web dari Sosial */}
-            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-2xs space-y-2">
+            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-card space-y-2">
               <div className="flex items-center justify-between text-zinc-500 text-xs">
                 <span>Klik Web dari Sosial</span>
                 <div className="w-7 h-7 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center">
@@ -1793,7 +1810,7 @@ export default function SocialMediaPage() {
             </div>
 
             {/* KPI 2: Saluran Konversi Teratas */}
-            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-2xs space-y-2">
+            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-card space-y-2">
               <div className="flex items-center justify-between text-zinc-500 text-xs">
                 <span>Saluran Teratas</span>
                 <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
@@ -1809,7 +1826,7 @@ export default function SocialMediaPage() {
             </div>
 
             {/* KPI 3: Tombol Paling Diminati */}
-            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-2xs space-y-2">
+            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-card space-y-2">
               <div className="flex items-center justify-between text-zinc-500 text-xs">
                 <span>CTA Favorit Audiens</span>
                 <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -1825,7 +1842,7 @@ export default function SocialMediaPage() {
             </div>
 
             {/* KPI 4: Rasio Kontribusi Trafik Sosial */}
-            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-2xs space-y-2">
+            <div className="bg-white border border-zinc-200 rounded-xl p-4 shadow-card space-y-2">
               <div className="flex items-center justify-between text-zinc-500 text-xs">
                 <span>Kontribusi Trafik</span>
                 <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
@@ -1931,7 +1948,7 @@ export default function SocialMediaPage() {
                   return (
                     <div
                       key={link.id}
-                      className="p-3 rounded-xl border border-zinc-200 bg-white hover:border-zinc-300 transition-all shadow-2xs space-y-2 group"
+                      className="p-3 rounded-xl border border-zinc-200 bg-white hover:border-zinc-300 transition-all shadow-card space-y-2 group"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 truncate">
@@ -2053,7 +2070,7 @@ export default function SocialMediaPage() {
       </div>
 
       {/* Platform Media Sosial Tersedia */}
-      <div id="platforms-integration-section" className="bg-white border border-zinc-200 rounded-xl shadow-xs overflow-hidden scroll-mt-24">
+      <div id="platforms-integration-section" className="bg-white border border-zinc-200 rounded-xl shadow-card overflow-hidden scroll-mt-24">
         <div className="p-5 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-4 bg-white">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -2086,11 +2103,11 @@ export default function SocialMediaPage() {
               return (
                 <div
                   key={platform.id}
-                  className={`bg-white border rounded-xl p-5 flex flex-col justify-between transition-all shadow-xs ${platform.borderColor}`}
+                  className={`bg-white border rounded-xl p-5 flex flex-col justify-between transition-all shadow-card ${platform.borderColor}`}
                 >
                   <div>
                     <div className="flex items-center justify-between mb-3">
-                      <div className="w-10 h-10 rounded-lg bg-zinc-50 border border-zinc-100 flex items-center justify-center shadow-xs">
+                      <div className="w-10 h-10 rounded-lg bg-zinc-50 border border-zinc-100 flex items-center justify-center shadow-card">
                         {platform.iconSvg}
                       </div>
 
@@ -2199,7 +2216,7 @@ export default function SocialMediaPage() {
                           setConnectModalPlatform(platform);
                         }}
                         disabled={isConnecting}
-                        className={`w-full py-2 px-3 rounded-lg text-white text-xs font-semibold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 active:scale-[0.98] ${
+                        className={`w-full py-2 px-3 rounded-lg text-white text-xs font-semibold transition-all shadow-card flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 active:scale-[0.98] ${
                           platform.id === 'youtube'
                             ? 'bg-red-600 hover:bg-red-700'
                             : platform.id === 'facebook'
@@ -2228,7 +2245,7 @@ export default function SocialMediaPage() {
       </div>
 
       {/* Tabel Status Akun Terhubung */}
-      <div className="bg-white border border-zinc-200 rounded-xl shadow-xs overflow-hidden">
+      <div className="bg-white border border-zinc-200 rounded-xl shadow-card overflow-hidden">
         <div className="p-5 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-4 bg-white">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -2387,252 +2404,239 @@ export default function SocialMediaPage() {
       {/* ============================================================= */}
       {/* MODAL: Generator Tautan Pelacak Link-in-Bio */}
       {/* ============================================================= */}
-      {mounted && isLinkModalOpen && createPortal(
-        <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200"
-          style={{ width: '100vw', height: '100vh', margin: 0, top: 0, left: 0, right: 0, bottom: 0 }}
-          onClick={() => setIsLinkModalOpen(false)}
-        >
-          <div
-            className="bg-white border border-zinc-200 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden p-6 space-y-5 animate-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center">
-                  <Link2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-zinc-900">
-                    Buat Tautan Pelacak (Link-in-Bio)
-                  </h3>
-                  <p className="text-[11px] text-zinc-500">
-                    Workspace: <strong className="text-zinc-700">{currentProject?.name}</strong> • Otomatis menambahkan tag UTM untuk melacak klik website dari media sosial.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsLinkModalOpen(false)}
-                className="w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center text-sm font-bold cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateLink} className="space-y-4 text-xs">
-              {/* Pilihan Platform */}
-              <div className="space-y-1.5">
-                <label className="font-semibold text-zinc-800">
-                  Target Platform Media Sosial
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: 'instagram', label: 'Instagram Bio' },
-                    { id: 'tiktok', label: 'TikTok Bio' },
-                    { id: 'youtube', label: 'YouTube Deskripsi' },
-                    { id: 'facebook', label: 'Facebook Page' },
-                    { id: 'twitter', label: 'X / Twitter Bio' },
-                    { id: 'custom', label: 'Lainnya / Kustom' },
-                  ].map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setLinkForm({ ...linkForm, platform: p.id })}
-                      className={`py-2 px-2.5 rounded-lg font-medium border text-[11px] transition-all cursor-pointer text-center ${
-                        linkForm.platform === p.id
-                          ? 'bg-zinc-900 text-white border-zinc-900 shadow-2xs font-semibold'
-                          : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Judul Tautan */}
-              <div className="space-y-1">
-                <label className="font-semibold text-zinc-800">
-                  Judul Tautan / Label Referensi
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Contoh: Bio Profil Instagram Utama"
-                  value={linkForm.title}
-                  onChange={(e) => setLinkForm({ ...linkForm, title: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-400 text-zinc-900 bg-white"
-                />
-              </div>
-
-              {/* URL Website Tujuan */}
-              <div className="space-y-1">
-                <label className="font-semibold text-zinc-800">
-                  URL Website Tujuan Anda
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="https://website-anda.com atau /promo"
-                  value={linkForm.targetUrl}
-                  onChange={(e) => setLinkForm({ ...linkForm, targetUrl: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-400 text-zinc-900 font-mono text-xs bg-white"
-                />
-              </div>
-
-              {/* Nama Kampanye UTM */}
-              <div className="space-y-1">
-                <label className="font-semibold text-zinc-800 flex items-center justify-between">
-                  <span>Nama Kampanye (Opsional)</span>
-                  <span className="text-[10px] text-zinc-400 font-mono">utm_campaign</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="Contoh: promo_gajian atau reels_launch"
-                  value={linkForm.campaignName}
-                  onChange={(e) => setLinkForm({ ...linkForm, campaignName: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-400 text-zinc-900 font-mono text-xs bg-white"
-                />
-              </div>
-
-              {/* Live Preview URL */}
-              {linkForm.targetUrl && (
-                <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-200 space-y-1">
-                  <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider block">
-                    Pratinjau Tautan Terlacak:
-                  </span>
-                  <p className="font-mono text-[11px] text-indigo-700 break-all select-all">
-                    {linkForm.targetUrl.startsWith('http') ? linkForm.targetUrl : `https://${linkForm.targetUrl}`}
-                    {linkForm.targetUrl.includes('?') ? '&' : '?'}utm_source={linkForm.platform}&amp;utm_medium=bio&amp;utm_campaign={linkForm.campaignName ? linkForm.campaignName.toLowerCase().replace(/[^a-z0-9_-]/g, '_') : `bio_${linkForm.platform}`}
-                  </p>
-                </div>
-              )}
-
-              {/* Action Buttons */}
-              <div className="pt-3 border-t border-zinc-100 flex items-center justify-end gap-2">
+      <Modal
+        isOpen={Boolean(mounted && isLinkModalOpen)}
+        onClose={() => {
+          if (!isCreatingLink) setIsLinkModalOpen(false);
+        }}
+        closeOnBackdrop={!isCreatingLink}
+        closeOnEsc={!isCreatingLink}
+        hideCloseButton={isCreatingLink}
+        size="lg"
+        title={
+          <span className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center shrink-0">
+              <Link2 className="w-4 h-4" />
+            </span>
+            <span>Buat Tautan Pelacak (Link-in-Bio)</span>
+          </span>
+        }
+        description={
+          <>
+            Workspace: <strong className="text-zinc-700">{currentProject?.name}</strong> • Otomatis menambahkan tag UTM untuk melacak klik website dari media sosial.
+          </>
+        }
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isCreatingLink}
+              onClick={() => setIsLinkModalOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="create-link-bio-form"
+              size="sm"
+              isLoading={isCreatingLink}
+              loadingText="Menyimpan..."
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+            >
+              Simpan &amp; Buat Tautan
+            </Button>
+          </>
+        }
+      >
+        <form id="create-link-bio-form" onSubmit={handleCreateLink} className="space-y-4 text-xs">
+          {/* Pilihan Platform */}
+          <div className="space-y-1.5">
+            <label className="font-semibold text-zinc-800 block">
+              Target Platform Media Sosial
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'instagram', label: 'Instagram Bio' },
+                { id: 'tiktok', label: 'TikTok Bio' },
+                { id: 'youtube', label: 'YouTube Deskripsi' },
+                { id: 'facebook', label: 'Facebook Page' },
+                { id: 'twitter', label: 'X / Twitter Bio' },
+                { id: 'custom', label: 'Lainnya / Kustom' },
+              ].map((p) => (
                 <button
+                  key={p.id}
                   type="button"
-                  onClick={() => setIsLinkModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-50 font-semibold cursor-pointer"
+                  onClick={() => setLinkForm({ ...linkForm, platform: p.id })}
+                  className={`py-2 px-2.5 rounded-lg font-medium border text-[11px] transition-all cursor-pointer text-center ${
+                    linkForm.platform === p.id
+                      ? 'bg-zinc-900 text-white border-zinc-900 shadow-card font-semibold'
+                      : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100'
+                  }`}
                 >
-                  Batal
+                  {p.label}
                 </button>
-                <button
-                  type="submit"
-                  disabled={isCreatingLink}
-                  className="px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
-                >
-                  {isCreatingLink ? <RotateCw className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-                  <span>{isCreatingLink ? 'Menyimpan...' : 'Simpan & Buat Tautan'}</span>
-                </button>
-              </div>
-            </form>
+              ))}
+            </div>
           </div>
-        </div>,
-        document.body
-      )}
+
+          <Input
+            label="Judul Tautan / Label Referensi"
+            type="text"
+            required
+            placeholder="Contoh: Bio Profil Instagram Utama"
+            value={linkForm.title}
+            onChange={(e) => setLinkForm({ ...linkForm, title: e.target.value })}
+            className="text-xs h-9"
+          />
+
+          <Input
+            label="URL Website Tujuan Anda"
+            type="text"
+            required
+            placeholder="https://website-anda.com atau /promo"
+            value={linkForm.targetUrl}
+            onChange={(e) => setLinkForm({ ...linkForm, targetUrl: e.target.value })}
+            className="text-xs h-9 font-mono"
+          />
+
+          <Input
+            label={
+              <span className="flex items-center justify-between w-full gap-2">
+                <span>Nama Kampanye (Opsional)</span>
+                <span className="text-[10px] text-zinc-400 font-mono">utm_campaign</span>
+              </span>
+            }
+            type="text"
+            placeholder="Contoh: promo_gajian atau reels_launch"
+            value={linkForm.campaignName}
+            onChange={(e) => setLinkForm({ ...linkForm, campaignName: e.target.value })}
+            className="text-xs h-9 font-mono"
+          />
+
+          {/* Live Preview URL */}
+          {linkForm.targetUrl && (
+            <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-1">
+              <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider block">
+                Pratinjau Tautan Terlacak:
+              </span>
+              <p className="font-mono text-[11px] text-indigo-700 break-all select-all">
+                {linkForm.targetUrl.startsWith('http') ? linkForm.targetUrl : `https://${linkForm.targetUrl}`}
+                {linkForm.targetUrl.includes('?') ? '&' : '?'}utm_source={linkForm.platform}&amp;utm_medium=bio&amp;utm_campaign={linkForm.campaignName ? linkForm.campaignName.toLowerCase().replace(/[^a-z0-9_-]/g, '_') : `bio_${linkForm.platform}`}
+              </p>
+            </div>
+          )}
+        </form>
+      </Modal>
+
       {/* ============================================================= */}
       {/* MODAL: Hubungkan Akun Baru / Multi-Account dengan Label */}
       {/* ============================================================= */}
-      {mounted && connectModalPlatform && createPortal(
-        <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200"
-          style={{ width: '100vw', height: '100vh', margin: 0, top: 0, left: 0, right: 0, bottom: 0 }}
-          onClick={() => setConnectModalPlatform(null)}
-        >
-          <div
-            className="bg-white border border-zinc-200 rounded-2xl w-full max-w-md flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="p-5 border-b border-zinc-100 flex items-center justify-between bg-zinc-50/70">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-white border border-zinc-200 flex items-center justify-center shadow-xs">
-                  {connectModalPlatform.iconSvg}
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-zinc-900">
-                    Hubungkan Akun {connectModalPlatform.name}
-                  </h3>
-                  <p className="text-[11px] text-zinc-500">
-                    Workspace: <strong className="text-zinc-800">{currentProject?.name || 'Default Project'}</strong>
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
+      <Modal
+        isOpen={Boolean(mounted && connectModalPlatform)}
+        onClose={() => {
+          if (!connectingPlatform) setConnectModalPlatform(null);
+        }}
+        closeOnBackdrop={!connectingPlatform}
+        closeOnEsc={!connectingPlatform}
+        hideCloseButton={Boolean(connectingPlatform)}
+        size="md"
+        title={
+          connectModalPlatform ? (
+            <span className="flex items-center gap-3">
+              <span className="w-9 h-9 rounded-lg bg-white border border-zinc-200 flex items-center justify-center shadow-card shrink-0">
+                {connectModalPlatform.iconSvg}
+              </span>
+              <span>Hubungkan Akun {connectModalPlatform.name}</span>
+            </span>
+          ) : undefined
+        }
+        description={
+          <>
+            Workspace: <strong className="text-zinc-800">{currentProject?.name || 'Default Project'}</strong>
+          </>
+        }
+        footer={
+          connectModalPlatform ? (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={Boolean(connectingPlatform)}
                 onClick={() => setConnectModalPlatform(null)}
-                className="w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center text-sm font-bold cursor-pointer"
               >
-                ✕
-              </button>
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                form="connect-social-form"
+                size="sm"
+                isLoading={connectingPlatform === connectModalPlatform.id}
+                loadingText="Membuka Otorisasi..."
+                leftIcon={<ExternalLink className="w-3.5 h-3.5" />}
+              >
+                Lanjutkan ke {connectModalPlatform.name}
+              </Button>
+            </>
+          ) : undefined
+        }
+      >
+        {connectModalPlatform && (
+          <form
+            id="connect-social-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleConnect(connectModalPlatform.id, connectAccountLabel);
+            }}
+            className="space-y-4 text-xs"
+          >
+            <Input
+              label="Label Akun / Identitas Brand"
+              type="text"
+              value={connectAccountLabel}
+              onChange={(e) => setConnectAccountLabel(e.target.value)}
+              placeholder="Contoh: Akun Utama, Channel Shorts, Toko Online..."
+              hint={`Gunakan label ini untuk membedakan channel atau akun jika Anda mengelola beberapa akun ${connectModalPlatform.name} dalam satu brand/agensi.`}
+              className="text-xs h-9"
+              required
+            />
+
+            <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-600 space-y-1">
+              <div className="font-semibold text-zinc-900 flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                Otorisasi Terisolasi
+              </div>
+              <p className="text-[11px] text-zinc-500 leading-relaxed">
+                Koneksi ini akan dihubungkan secara eksklusif ke workspace <strong>{currentProject?.name}</strong>. Anda dapat memutuskan akun ini kapan saja.
+              </p>
             </div>
+          </form>
+        )}
+      </Modal>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleConnect(connectModalPlatform.id, connectAccountLabel);
-              }}
-              className="p-5 space-y-4 text-xs"
-            >
-              <div className="space-y-1.5">
-                <label className="block font-semibold text-zinc-800">
-                  Label Akun / Identitas Brand
-                </label>
-                <input
-                  type="text"
-                  value={connectAccountLabel}
-                  onChange={(e) => setConnectAccountLabel(e.target.value)}
-                  placeholder="Contoh: Akun Utama, Channel Shorts, Toko Online..."
-                  className="w-full px-3 py-2 text-xs border border-zinc-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-zinc-400 bg-white text-zinc-900"
-                  required
-                />
-                <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  Gunakan label ini untuk membedakan channel atau akun jika Anda mengelola beberapa akun {connectModalPlatform.name} dalam satu brand/agensi.
-                </p>
-              </div>
+      {/* Confirm Dialog: Hapus Tautan Pelacak */}
+      <ConfirmDialog
+        isOpen={Boolean(pendingDeleteLinkId)}
+        onClose={() => setPendingDeleteLinkId(null)}
+        onConfirm={confirmDeleteLink}
+        variant="danger"
+        isLoading={Boolean(deletingLinkId)}
+        title="Hapus Tautan Pelacak Kampanye?"
+        description="Tautan pelacak yang dihapus tidak lagi mencatat klik kampanye baru ke laporan Link-in-Bio."
+        confirmLabel="Ya, Hapus Tautan"
+      />
 
-              <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-200 text-xs text-zinc-600 space-y-1">
-                <div className="font-semibold text-zinc-900 flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                  Otorisasi Terisolasi
-                </div>
-                <p className="text-[11px] text-zinc-500 leading-relaxed">
-                  Koneksi ini akan dihubungkan secara eksklusif ke workspace <strong>{currentProject?.name}</strong>. Anda dapat memutuskan akun ini kapan saja.
-                </p>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
-                <button
-                  type="button"
-                  onClick={() => setConnectModalPlatform(null)}
-                  className="px-4 py-2 rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-50 font-semibold cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={connectingPlatform === connectModalPlatform.id}
-                  className="px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-60 text-white font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer"
-                >
-                  {connectingPlatform === connectModalPlatform.id ? (
-                    <>
-                      <RotateCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Membuka Otorisasi...</span>
-                    </>
-                  ) : (
-                    <>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Lanjutkan ke {connectModalPlatform.name}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
-      )}
+      {/* Confirm Dialog: Putuskan Koneksi Akun Media Sosial */}
+      <ConfirmDialog
+        isOpen={Boolean(pendingDisconnectConnId)}
+        onClose={() => setPendingDisconnectConnId(null)}
+        onConfirm={confirmDisconnect}
+        variant="danger"
+        isLoading={Boolean(disconnectingId)}
+        title="Putuskan Koneksi Akun?"
+        description="Apakah Anda yakin ingin memutuskan koneksi akun media sosial ini? Riwayat metrik terkait akan dihapus."
+        confirmLabel="Ya, Putuskan Koneksi"
+      />
     </div>
   );
 }
