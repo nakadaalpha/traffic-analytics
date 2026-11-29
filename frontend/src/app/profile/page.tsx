@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
 
-export default function ProfilePage() {
-  redirect('/dashboard');
+export default function ProfileRedirectPage() {
+  redirect('/dashboard/settings');
 }

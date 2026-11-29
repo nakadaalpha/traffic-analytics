@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { resolveElementName, getBrandBadgeStyle } from '@/lib/elementNaming';
 import { useProject } from '@/context/ProjectContext';
+import { useAdaptiveSync } from '@/hooks/useAdaptiveSync';
 
 interface ClickEventRow {
   id: string;
@@ -274,31 +275,21 @@ export default function EventsPage() {
     }
   }, [selectedProject, periodFilter, customStartDate, customEndDate]);
 
+  // Inisialisasi data saat workspace atau filter berubah
   useEffect(() => {
     if (selectedProject) {
       fetchEvents();
     }
-
-    // Smart Polling Interval: 20 detik (hemat 75% read rows, auto-refresh saat fokus)
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        fetchEvents();
-      }
-    }, 20000);
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        fetchEvents();
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
   }, [fetchEvents, selectedProject]);
+
+  // Real-Time Adaptive Sync (ETag conditional check, zero-hit on idle/blur)
+  useAdaptiveSync({
+    projectId: selectedProject,
+    enabled: !!selectedProject,
+    onSync: () => {
+      fetchEvents();
+    },
+  });
 
   // Handler interaktif pengurutan (Sorting)
   const handleSort = (column: 'time' | 'element_id') => {

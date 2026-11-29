@@ -21,9 +21,12 @@ import {
 } from 'lucide-react';
 import { resolveElementName } from '@/lib/elementNaming';
 import { useProject } from '@/context/ProjectContext';
+import { useAuth } from '@/context/AuthContext';
+import { useAdaptiveSync } from '@/hooks/useAdaptiveSync';
 
 export default function DashboardOverviewPage() {
   const { currentProject, projects } = useProject();
+  const { user } = useAuth();
   const selectedProjectId = currentProject?.id || '';
 
   const [metrics, setMetrics] = useState<MetricRow[]>([]);
@@ -31,8 +34,8 @@ export default function DashboardOverviewPage() {
   const [loading, setLoading] = useState(false);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
 
-  // Filter Rentang Waktu Global
-  const [periodFilter, setPeriodFilter] = useState<string>('30d');
+  // Filter Rentang Waktu Global (diselaraskan dengan preferensi akun user)
+  const [periodFilter, setPeriodFilter] = useState<string>(() => user?.preferences?.defaultPeriod || '30d');
   const [customStartDate, setCustomStartDate] = useState<string>('');
   const [customEndDate, setCustomEndDate] = useState<string>('');
 
@@ -133,32 +136,21 @@ export default function DashboardOverviewPage() {
     }
   }, [selectedProjectId, periodFilter, customStartDate, customEndDate]);
 
-  // Polling Real-Time saat workspace berubah atau tab aktif
+  // Inisialisasi data saat workspace atau filter berubah
   useEffect(() => {
     if (selectedProjectId) {
       fetchProjectData();
     }
-
-    // Smart Polling Interval: 20 detik (hemat 80% network overhead, auto-refresh saat tab aktif)
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        fetchProjectData();
-      }
-    }, 20000);
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        fetchProjectData();
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
   }, [fetchProjectData, selectedProjectId]);
+
+  // Real-Time Adaptive Sync (Ultra-lightweight ETag state check, zero-hit on idle/blur)
+  useAdaptiveSync({
+    projectId: selectedProjectId,
+    enabled: !!selectedProjectId,
+    onSync: () => {
+      fetchProjectData();
+    },
+  });
 
   // Kalkulasi Ringkasan KPI Dinamis
   const { totalAllClicks, activeElementsCount, topCta, topResolvedName } = useMemo(() => {

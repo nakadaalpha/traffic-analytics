@@ -65,9 +65,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           const fetchedProjects: ProjectWorkspace[] = json.data;
           setProjects(fetchedProjects);
 
-          // Pulihkan project pilihan dari localStorage atau default ke yang pertama
+          // Pulihkan project pilihan dari localStorage, atau fallback ke preferensi defaultProjectId user
           const savedProjectId = typeof window !== 'undefined' ? localStorage.getItem('active_project_id') : null;
           let matched = fetchedProjects.find((p) => p.id === savedProjectId);
+          if (!matched && user?.preferences?.defaultProjectId) {
+            matched = fetchedProjects.find((p) => p.id === user.preferences?.defaultProjectId);
+          }
           if (!matched && fetchedProjects.length > 0) {
             matched = fetchedProjects[0];
           }

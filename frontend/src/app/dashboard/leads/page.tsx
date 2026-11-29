@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
+import { useAdaptiveSync } from "@/hooks/useAdaptiveSync";
+import { useAuth } from "@/context/AuthContext";
 import {
   MessageSquare,
   RefreshCw,
@@ -1098,8 +1100,12 @@ export default function LeadsPage() {
   const [customEndDate, setCustomEndDate] = useState<string>("");
   const lastSyncTimeRef = useRef<number>(0);
 
-  // View Switcher (Kanban vs Table) & Follow-up Filter
-  const [viewMode, setViewMode] = useState<"kanban" | "table">("kanban");
+  const { user } = useAuth();
+
+  // View Switcher (Kanban vs Table, default mengikuti preferensi akun user)
+  const [viewMode, setViewMode] = useState<"kanban" | "table">(() =>
+    user?.preferences?.defaultLeadsView === "table" ? "table" : "kanban"
+  );
   const [filterDueToday, setFilterDueToday] = useState(false);
 
   // Table Pagination State (Paginasi Data Mode Tabel)
@@ -1289,6 +1295,15 @@ export default function LeadsPage() {
     const isSilent = leads.length > 0;
     fetchLeads(isSilent);
   }, [fetchLeads]);
+
+  // Real-Time Adaptive Sync (0 resource overhead when idle/hidden, silent update on changes)
+  useAdaptiveSync({
+    projectId: currentProject?.id || null,
+    enabled: !!currentProject?.id,
+    onSync: () => {
+      fetchLeads(true);
+    },
+  });
 
   // Sync Multi-Channel Leads via Composio
   const handleSyncLeads = async () => {

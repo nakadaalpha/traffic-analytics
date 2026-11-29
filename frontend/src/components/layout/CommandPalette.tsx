@@ -23,6 +23,7 @@ import {
   CornerDownLeft,
   X,
   Sparkles,
+  UserCog,
 } from 'lucide-react';
 
 interface PaletteItem {
@@ -124,6 +125,15 @@ export function CommandPalette() {
         icon: Code2,
         keywords: ['docs', 'api', 'tracker', 'snippet', 'code', 'panduan', 'integrasi'],
         action: () => router.push('/dashboard/projects'),
+      },
+      {
+        id: 'nav-settings',
+        category: 'Navigasi Halaman',
+        title: 'Profil User & Pengaturan Akun',
+        subtitle: 'Kelola identitas, zona waktu, keamanan sesi, kode darurat, preferensi & data',
+        icon: UserCog,
+        keywords: ['profile', 'profil', 'settings', 'pengaturan', 'password', 'sandi', 'recovery', 'sesi', 'timezone'],
+        action: () => router.push('/dashboard/settings'),
       },
 
       // Category 2: Aksi Cepat Operasional

@@ -18,6 +18,7 @@ import {
   ArrowDown,
 } from 'lucide-react';
 import { resolveElementName, getBrandBadgeStyle } from '@/lib/elementNaming';
+import { useAdaptiveSync } from '@/hooks/useAdaptiveSync';
 
 export interface MetricRow {
   project_id: string;
@@ -240,29 +241,16 @@ export function MetricsLiveTable({
     if (!isControlled && selectedProject) {
       fetchMetrics();
     }
-
-    if (!isControlled) {
-      // Smart Polling Interval: 20 detik (hemat 80% overhead D1 read, auto-refresh saat tab aktif)
-      const interval = setInterval(() => {
-        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-          fetchMetrics();
-        }
-      }, 20000);
-
-      const handleVisibilityChange = () => {
-        if (document.visibilityState === 'visible') {
-          fetchMetrics();
-        }
-      };
-
-      document.addEventListener('visibilitychange', handleVisibilityChange);
-
-      return () => {
-        clearInterval(interval);
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
-      };
-    }
   }, [isControlled, fetchMetrics, selectedProject]);
+
+  // Real-Time Adaptive Sync (ETag conditional check, zero-hit on idle/blur)
+  useAdaptiveSync({
+    projectId: !isControlled ? selectedProject : null,
+    enabled: !isControlled && !!selectedProject,
+    onSync: () => {
+      fetchMetrics();
+    },
+  });
 
   // Handler Buka Modal Ubah Nama
   const handleOpenEditModal = (row: MetricRow) => {

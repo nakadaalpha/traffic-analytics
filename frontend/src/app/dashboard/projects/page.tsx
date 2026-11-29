@@ -317,7 +317,7 @@ export default function ProjectsPage() {
     fetchProjects();
   }, [fetchProjects]);
 
-  // Sync saat workspace berganti dari TopHeader
+  // Sync saat workspace berganti dari Sidebar
   useEffect(() => {
     if (currentProject && projects.length > 0) {
       const match = projects.find((p) => p.id === currentProject.id);
@@ -1763,7 +1763,7 @@ export default function ProjectsPage() {
               </div>
 
               <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-200 text-zinc-600 text-[11px] leading-relaxed">
-                Anggota yang diundang akan langsung dapat memilih workspace <strong>{selectedProject.name}</strong> di menu atas (TopHeader) setelah undangan terkirim.
+                Anggota yang diundang akan langsung dapat memilih workspace <strong>{selectedProject.name}</strong> di menu samping (Sidebar) setelah undangan terkirim.
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">

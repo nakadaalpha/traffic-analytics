@@ -7,7 +7,6 @@ import { ProjectProvider } from '@/context/ProjectContext';
 import { CommandPaletteProvider } from '@/context/CommandPaletteContext';
 import CommandPalette from '@/components/layout/CommandPalette';
 import Sidebar from '@/components/layout/Sidebar';
-import TopHeader from '@/components/layout/TopHeader';
 import { Loader2 } from 'lucide-react';
 
 export default function DashboardLayout({
@@ -44,20 +43,14 @@ export default function DashboardLayout({
           {/* Universal Quick-Action Command Palette */}
           <CommandPalette />
 
-          {/* Sidebar Navigasi Dashboard */}
+          {/* Unified Sidebar Navigation (with Workspace Switcher & User Footer) */}
           <Sidebar />
 
-          {/* Main Content Area */}
-          <div className="lg:pl-64 flex flex-col min-h-screen">
-            <TopHeader />
-
-            <main className="flex-1 p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          {/* Main Content Canvas (Clean Full-Width, Topbar & Footer Eliminated) */}
+          <div className="lg:pl-64 flex flex-col min-h-screen pt-14 lg:pt-0">
+            <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
               {children}
             </main>
-
-            <footer className="border-t border-zinc-200 bg-white py-4 px-6 text-center text-xs text-zinc-500">
-              Firenalytics &bull; Platform Analitik Lalu Lintas &amp; Media Sosial Terpadu
-            </footer>
           </div>
         </div>
       </CommandPaletteProvider>

@@ -11,11 +11,34 @@ import React, {
 import { useRouter } from 'next/navigation';
 import SessionTimeoutModal from '@/components/auth/SessionTimeoutModal';
 
+export interface UserPreferences {
+  defaultProjectId: string | null;
+  defaultPeriod: '7d' | '30d' | '90d' | 'all';
+  defaultLeadsView: 'kanban' | 'table';
+  syncMode: 'realtime' | 'saver';
+}
+
+export interface UserWorkspaceSummary {
+  id: string;
+  name: string;
+  role: 'owner' | 'editor' | 'viewer';
+  isActive: boolean;
+}
+
 export interface User {
   id: string;
   name: string;
   email: string;
   username: string;
+  jobTitle?: string;
+  avatarColor?: string;
+  timezone?: string;
+  preferences?: UserPreferences;
+  emailVerified?: boolean;
+  lastLoginAt?: string | null;
+  lastLoginIp?: string | null;
+  createdAt?: string | null;
+  workspaces?: UserWorkspaceSummary[];
 }
 
 interface AuthContextType {
@@ -82,7 +105,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           localStorage.removeItem('auth_user');
           localStorage.removeItem('auth_token');
           localStorage.removeItem(LAST_ACTIVE_KEY);
-          if (window.location.pathname.startsWith('/dashboard')) {
+          if (window.location.pathname.startsWith('/dashboard') || window.location.pathname.startsWith('/profile')) {
             window.location.href = '/login?expired=true';
             return;
           }
