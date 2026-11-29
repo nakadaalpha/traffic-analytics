@@ -4,6 +4,7 @@ import { verify } from 'hono/jwt';
 import { getComposioClient } from './client';
 import { handleSocialMediaSync, syncSocialPostsForConnection } from '../../jobs/socialSyncJob';
 import { mirrorThumbnailToR2 } from '../media/service';
+import { getJwtSecret } from '../../lib/security';
 import {
   analyzeSentiment,
   analyzePostingPatterns,
@@ -16,6 +17,7 @@ export type ComposioEnv = {
     MEDIA_BUCKET?: R2Bucket;
     JWT_SECRET?: string;
     COMPOSIO_API_KEY?: string;
+    ENVIRONMENT?: string;
   };
 };
 
@@ -287,6 +289,15 @@ export async function ensureSocialTables(db: D1Database) {
       `).run();
     } catch {}
 
+    // Normalisasi defensif: Bersihkan prefix ganda '/api/media/thumbnails/thumbnails/' jika ada dari data legasi
+    try {
+      await db.prepare(`
+        UPDATE social_posts 
+        SET thumbnail_url = replace(thumbnail_url, '/api/media/thumbnails/thumbnails/', '/api/media/thumbnails/')
+        WHERE thumbnail_url LIKE '/api/media/thumbnails/thumbnails/%';
+      `).run();
+    } catch {}
+
     // Tabel Anggota Proyek / RBAC
     try {
       await db.prepare(`
@@ -322,29 +333,26 @@ export async function extractUser(c: any): Promise<{ id: string; username: strin
       c.req.header('Authorization')?.replace(/^Bearer\s+/i, '');
     if (!token) return null;
 
-    const secret = c.env.JWT_SECRET || 'traffic_analytics_super_secret_jwt_key_2026';
-    let payload: any = null;
-
-    try {
-      payload = (await verify(token, secret, 'HS256')) as any;
-    } catch {
-      // Fallback jika token di-sign menggunakan secret default produksi / dev
-      const fallbacks = ['traffic_analytics_super_secret_jwt_key_2026', 'supersecretdevkey'];
-      for (const fb of fallbacks) {
-        if (fb !== secret) {
-          try {
-            payload = (await verify(token, fb, 'HS256')) as any;
-            if (payload && payload.sub) break;
-          } catch {}
-        }
-      }
-    }
+    const secret = getJwtSecret(c);
+    const payload = (await verify(token, secret, 'HS256')) as any;
 
     if (!payload || !payload.sub) return null;
 
-    const effectiveUserId = payload.sub === 'usr_seed_epicerie' ? 'usr_mvggi2d8_n6nxd' : payload.sub;
+    // Validasi token_version terhadap database bila tersedia (Global Session Revocation)
+    if (c.env?.DB) {
+      try {
+        const row: any = await c.env.DB.prepare(
+          `SELECT token_version FROM users WHERE id = ? LIMIT 1;`
+        ).bind(payload.sub).first();
+        if (!row) return null;
+        if (Number(row.token_version || 1) !== Number(payload.tv || 1)) {
+          return null;
+        }
+      } catch {}
+    }
+
     return {
-      id: effectiveUserId,
+      id: payload.sub,
       username: payload.username,
       email: payload.email,
     };
@@ -385,12 +393,16 @@ async function resolveValidProject(
   ).first();
   if (anyProject?.id) return anyProject.id;
 
-  // 4. Guarantee project existence if table was empty
+  // 4. Guarantee project existence if table was empty (resolving owner dynamically)
   const fallbackProjectId = 'prj_default';
-  const validOwnerId = userId || 'usr_seed_epicerie';
+  let validOwnerId: string | null = userId || null;
+  if (!validOwnerId) {
+    const firstUser: any = await db.prepare('SELECT id FROM users ORDER BY created_at ASC LIMIT 1;').first();
+    validOwnerId = firstUser?.id || null;
+  }
   await db.prepare(
-    `INSERT OR IGNORE INTO projects (id, name, owner_id, write_key, is_active)
-     VALUES (?, 'Default Workspace', ?, 'pk_live_default', 1);`
+    `INSERT OR IGNORE INTO projects (id, name, owner_id, public_write_key, is_active)
+     VALUES (?, 'Default Web Project', ?, 'pk_live_demo12345', 1);`
   ).bind(fallbackProjectId, validOwnerId).run();
 
   return fallbackProjectId;
@@ -411,7 +423,7 @@ composioRouter.post('/connect', async (c) => {
 
   const body = await c.req.json().catch(() => ({}));
   const platform = String(body.platform || '').trim().toLowerCase();
-  const validPlatforms = ['youtube', 'instagram', 'tiktok', 'facebook', 'github', 'whatsapp', 'gmail'];
+  const validPlatforms = ['youtube', 'instagram', 'tiktok', 'facebook', 'whatsapp', 'gmail'];
 
   if (!platform || !validPlatforms.includes(platform)) {
     return c.json(
@@ -1264,7 +1276,11 @@ composioRouter.post('/posts/:postId/refresh-thumbnail', async (c) => {
     }
 
     if (!freshThumbnailUrl) {
-      return c.json({ success: false, error: 'Gagal memperoleh URL media terbaru dari platform' }, 400);
+      return c.json({
+        success: false,
+        error: 'Media URL tidak dapat disegarkan dari platform saat ini',
+        postId: post.id,
+      }, 200);
     }
 
     // Simpan permanen ke Cloudflare R2 jika tersedia

@@ -7,6 +7,15 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT UNIQUE NOT NULL,
     username TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
+    job_title TEXT,
+    avatar_color TEXT DEFAULT 'zinc',
+    timezone TEXT DEFAULT 'Asia/Jakarta',
+    preferences TEXT,
+    token_version INTEGER DEFAULT 1 NOT NULL,
+    email_verified INTEGER DEFAULT 0 NOT NULL,
+    last_login_at TEXT,
+    last_login_ip TEXT,
+    updated_at TEXT,
     created_at TEXT DEFAULT (datetime('now')) NOT NULL
 );
 
@@ -237,6 +246,35 @@ CREATE INDEX IF NOT EXISTS idx_leads_platform ON inbound_leads (project_id, plat
 CREATE INDEX IF NOT EXISTS idx_leads_status ON inbound_leads (project_id, status);
 CREATE INDEX IF NOT EXISTS idx_leads_follow_up ON inbound_leads (project_id, next_follow_up_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_leads_dedupe ON inbound_leads (project_id, platform, external_sender_id);
+
+-- 12. Tabel password_resets: Mengelola token pemulihan kata sandi (Self-Service Recovery)
+CREATE TABLE IF NOT EXISTS password_resets (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    token_hash TEXT UNIQUE NOT NULL,
+    expires_at TEXT NOT NULL,
+    used INTEGER DEFAULT 0 NOT NULL,
+    created_at TEXT DEFAULT (datetime('now')) NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_resets_token ON password_resets (token_hash);
+CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets (user_id);
+
+-- 13. Tabel user_recovery_codes: Kode pemulihan darurat satu kali pakai (Zero-Cost Backup Recovery)
+CREATE TABLE IF NOT EXISTS user_recovery_codes (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    used INTEGER DEFAULT 0 NOT NULL,
+    used_at TEXT,
+    created_at TEXT DEFAULT (datetime('now')) NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON user_recovery_codes (user_id, used);
+CREATE INDEX IF NOT EXISTS idx_recovery_codes_hash ON user_recovery_codes (code_hash);
+
 
 
 

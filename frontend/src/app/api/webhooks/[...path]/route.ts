@@ -49,22 +49,11 @@ export async function POST(
       'Cookie': request.headers.get('cookie') || '',
       'Authorization': request.headers.get('authorization') || '',
     };
-    let res: Response;
-    try {
-      res = await fetch(targetUrl, {
-        method: 'POST',
-        headers: forwardHeaders,
-        body: bodyText,
-      });
-    } catch {
-      // Fallback ke production Cloudflare Workers jika port 5000 lokal tidak aktif
-      const fallbackUrl = `https://traffic-analytics-api.fireup-dist.workers.dev/api/webhooks/${path}${search}`;
-      res = await fetch(fallbackUrl, {
-        method: 'POST',
-        headers: forwardHeaders,
-        body: bodyText,
-      });
-    }
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      headers: forwardHeaders,
+      body: bodyText,
+    });
 
     const resText = await res.text();
     let data;

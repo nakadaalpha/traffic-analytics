@@ -384,14 +384,15 @@ export async function syncSocialPostsForConnection(
 
           let chList: any[] = (chRes && chRes.data && Array.isArray(chRes.data.items)) ? chRes.data.items : [];
 
-          // Fallback 1: Jika mine: true tidak mengembalikan channel, coba cari via forHandle Epicerie-f5n
-          if (chList.length === 0) {
+          // Fallback 1: Jika mine: true tidak mengembalikan channel, coba cari via handle koneksi milik user sendiri
+          const savedHandle = typeof conn.account_handle === 'string' ? conn.account_handle.replace(/^@/, '').trim() : '';
+          if (chList.length === 0 && savedHandle && !savedHandle.includes(' ') && !savedHandle.startsWith('UC')) {
             const handleChRes: any = await composioClient.tools.execute('YOUTUBE_LIST_CHANNELS', {
               connectedAccountId: conn.composio_connection_id,
               userId: conn.user_id,
               arguments: {
                 part: 'snippet,statistics,contentDetails',
-                forHandle: 'Epicerie-f5n',
+                forHandle: savedHandle,
               },
             }).catch((err: any) => {
               console.warn('[Social Sync] YouTube forHandle notice:', err.message);
@@ -410,7 +411,7 @@ export async function syncSocialPostsForConnection(
             const ch = chList[0];
             const views = Number(ch.statistics?.viewCount || 0);
             const videosCount = Number(ch.statistics?.videoCount || 0);
-            const chHandle = ch.snippet?.customUrl || (ch.snippet?.title ? (ch.snippet.title.startsWith('@') ? ch.snippet.title : `@${ch.snippet.title}`) : '@Epicerie-f5n');
+            const chHandle = ch.snippet?.customUrl || (ch.snippet?.title ? (ch.snippet.title.startsWith('@') ? ch.snippet.title : `@${ch.snippet.title}`) : conn.account_handle || '@youtube_channel');
             await env.DB.prepare(`UPDATE social_connections SET account_handle = ? WHERE id = ?;`).bind(chHandle, conn.id).run();
             conn.account_handle = chHandle;
             console.log(`[Social Sync] Real YouTube channel found: ${ch.snippet?.title} (${videosCount} videos, ${views} views)`);
@@ -477,9 +478,9 @@ export async function syncSocialPostsForConnection(
           }
 
           // Fallback Cerdas: Jika API Google belum mengembalikan item video (misal kuota limit/delay),
-          // gunakan auto-discovery via YouTube public channel & oEmbed (0 kuota, 100% otomatis tanpa input user)
-          if (rawVideoItems.length === 0) {
-            const rawHandle = conn.account_handle || 'epicerie-f5n';
+          // gunakan auto-discovery via YouTube public channel milik koneksi terkait & oEmbed (0 kuota)
+          const rawHandle = typeof conn.account_handle === 'string' ? conn.account_handle.trim() : '';
+          if (rawVideoItems.length === 0 && rawHandle && !rawHandle.includes(' ')) {
             const handleClean = rawHandle.replace('@', '');
             try {
               const targetUrls = [

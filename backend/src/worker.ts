@@ -6,6 +6,17 @@ import { composioRouter, parseDatePeriod } from './modules/composio/routes';
 import { webhookRouter } from './modules/webhooks/routes';
 import { mediaRouter } from './modules/media/routes';
 import { handleSocialMediaSync } from './jobs/socialSyncJob';
+import {
+  bufferToHex,
+  checkRateLimit,
+  getJwtSecret,
+  isLocalDevEnv,
+  sanitizeInput,
+  sha256Hex,
+  timingSafeEqual,
+  validateOwaspPassword,
+} from './lib/security';
+import { buildPasswordResetEmailContent, sendTransactionalEmail } from './modules/mail/service';
 
 export type Bindings = {
   DB: D1Database;
@@ -14,6 +25,11 @@ export type Bindings = {
   COMPOSIO_API_KEY?: string;
   META_WEBHOOK_VERIFY_TOKEN?: string;
   META_APP_SECRET?: string;
+  RESEND_API_KEY?: string;
+  BREVO_API_KEY?: string;
+  EMAIL_FROM?: string;
+  EMAIL_FROM_NAME?: string;
+  ENVIRONMENT?: string;
 };
 
 export type Variables = {
@@ -32,13 +48,6 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 const PBKDF2_ITERATIONS = 100000;
 const SALT_BYTES = 16;
 const KEY_BYTES = 32;
-
-function bufferToHex(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
 
 function hexToBuffer(hex: string): Uint8Array {
   const bytes = new Uint8Array(hex.length / 2);
@@ -101,7 +110,7 @@ async function verifyPassword(password: string, storedHash: string): Promise<boo
     );
 
     const computedHashHex = bufferToHex(derivedBits);
-    return computedHashHex === originalHashHex;
+    return timingSafeEqual(computedHashHex, originalHashHex);
   } catch {
     return false;
   }
@@ -190,38 +199,153 @@ function isOriginAllowed(originHeader: string | null, allowedOriginsJson: string
   }
 }
 
-// In-Memory Rate Limiter per worker isolate
-const rateLimitMap = new Map<string, { count: number; resetTime: number }>();
-const RATE_LIMIT_MAX = 100;
-const RATE_LIMIT_WINDOW_MS = 60 * 1000;
-
+// In-Memory Rate Limiters (Backed by namespaced shared checkRateLimit)
 function isRateLimited(clientIp: string): boolean {
-  const now = Date.now();
-  const record = rateLimitMap.get(clientIp);
-  if (!record || now > record.resetTime) {
-    rateLimitMap.set(clientIp, { count: 1, resetTime: now + RATE_LIMIT_WINDOW_MS });
-    return false;
-  }
-  record.count += 1;
-  return record.count > RATE_LIMIT_MAX;
+  return checkRateLimit('general', clientIp, 100, 60_000);
 }
 
-function getJwtSecret(c: any): string {
-  return c.env.JWT_SECRET || 'traffic_analytics_super_secret_jwt_key_2026';
+function isAuthRateLimited(clientIp: string): boolean {
+  return checkRateLimit('auth', clientIp, 15, 60_000);
+}
+
+// Helper untuk memeriksa apakah origin terpercaya untuk request berkredensial (CORS Defense)
+function isOriginTrusted(origin: string | null | undefined): boolean {
+  if (!origin) return true;
+  const host = extractHostname(origin);
+  if (!host) return false;
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.endsWith('.localhost') ||
+    host.startsWith('192.168.') ||
+    host.startsWith('10.') ||
+    /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host) ||
+    host.endsWith('.vercel.app') ||
+    host.endsWith('.workers.dev')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+// Helper validasi hak akses membaca analitik project (Owner, Member, atau Default Workspace)
+async function hasProjectReadAccess(db: D1Database, projectId: string, userId?: string): Promise<boolean> {
+  if (projectId === 'prj_default') return true;
+  if (!userId) return false;
+  const project: any = await db.prepare(`SELECT owner_id FROM projects WHERE id = ? LIMIT 1;`).bind(projectId).first();
+  if (!project) return false;
+  if (project.owner_id && project.owner_id === userId) return true;
+  const member: any = await db.prepare(`SELECT role FROM project_members WHERE project_id = ? AND user_id = ? LIMIT 1;`).bind(projectId, userId).first();
+  return !!member;
+}
+
+// Helper validasi hak akses administratif project (Strictly Project Owner, prj_default dilindungi)
+async function hasProjectAdminAccess(db: D1Database, projectId: string, userId?: string): Promise<{ allowed: boolean; error?: string; status?: number }> {
+  if (projectId === 'prj_default') {
+    return { allowed: false, error: 'Forbidden: Proyek bawaan sistem (Default Workspace) dilindungi dan tidak dapat diubah atau dihapus.', status: 403 };
+  }
+  if (!userId) {
+    return { allowed: false, error: 'Unauthorized: Sesi autentikasi tidak ditemukan. Silakan login terlebih dahulu.', status: 401 };
+  }
+  const project: any = await db.prepare(`SELECT owner_id FROM projects WHERE id = ? LIMIT 1;`).bind(projectId).first();
+  if (!project) {
+    return { allowed: false, error: 'Project tidak ditemukan.', status: 404 };
+  }
+  if (!project.owner_id || project.owner_id !== userId) {
+    return { allowed: false, error: 'Forbidden: Hanya pemilik project yang memiliki wewenang untuk tindakan ini.', status: 403 };
+  }
+  return { allowed: true };
+}
+
+// Helper validasi hak akses memodifikasi data project/elemen (Owner atau Member dengan role 'editor')
+async function hasProjectWriteAccess(db: D1Database, projectId: string, userId?: string): Promise<{ allowed: boolean; error?: string; status?: number }> {
+  if (projectId === 'prj_default') {
+    return { allowed: false, error: 'Forbidden: Elemen pada proyek bawaan sistem (Default Workspace) dilindungi dan tidak dapat diubah.', status: 403 };
+  }
+  if (!userId) {
+    return { allowed: false, error: 'Unauthorized: Silakan login terlebih dahulu.', status: 401 };
+  }
+  const project: any = await db.prepare(`SELECT owner_id FROM projects WHERE id = ? LIMIT 1;`).bind(projectId).first();
+  if (!project) {
+    return { allowed: false, error: 'Project tidak ditemukan.', status: 404 };
+  }
+  if (project.owner_id && project.owner_id === userId) return { allowed: true };
+  const member: any = await db.prepare(`SELECT role FROM project_members WHERE project_id = ? AND user_id = ? LIMIT 1;`).bind(projectId, userId).first();
+  if (member && (member.role === 'editor' || member.role === 'owner')) {
+    return { allowed: true };
+  }
+  return { allowed: false, error: 'Forbidden: Anda tidak memiliki wewenang untuk mengubah data project ini.', status: 403 };
 }
 
 // -------------------------------------------------------------
-// Middleware: CORS (Support Credentials for Cookies)
+// Middleware: Global Security Headers (OWASP Defense)
+// -------------------------------------------------------------
+app.use('*', async (c, next) => {
+  await next();
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('X-Frame-Options', 'DENY');
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), browsing-topics=()');
+  if (c.req.url.startsWith('https://')) {
+    c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+});
+
+// -------------------------------------------------------------
+// Middleware: Payload Body Size Guard (Anti-DoS Protection)
+// -------------------------------------------------------------
+const MAX_PUBLIC_PAYLOAD_BYTES = 64 * 1024; // 64 KB untuk beacon, public lead, & auth
+const MAX_STANDARD_PAYLOAD_BYTES = 2 * 1024 * 1024; // 2 MB untuk authenticated bulk payload
+
+app.use('*', async (c, next) => {
+  const method = c.req.method.toUpperCase();
+  if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
+    const contentLength = parseInt(c.req.header('content-length') || '0', 10);
+    const path = c.req.path;
+    const isPublicIngest =
+      path.startsWith('/api/track/click') ||
+      path.startsWith('/api/track/leads') ||
+      path.startsWith('/api/auth/');
+
+    const limit = isPublicIngest ? MAX_PUBLIC_PAYLOAD_BYTES : MAX_STANDARD_PAYLOAD_BYTES;
+    if (contentLength > limit) {
+      return c.json(
+        {
+          success: false,
+          error: `Payload Too Large: Ukuran payload melebihi batas aman (${limit / 1024} KB).`,
+        },
+        413
+      );
+    }
+  }
+  await next();
+});
+
+// -------------------------------------------------------------
+// Middleware: CORS (Support Credentials for Cookies & Strict Isolation)
 // -------------------------------------------------------------
 app.use(
   '*',
   cors({
-    origin: (origin) => {
-      // Izinkan request dari Vercel, localhost, atau origin apa pun dengan kredensial
-      return origin || '*';
+    origin: (origin, c) => {
+      if (!origin) return '*';
+      const path = c.req.path;
+      // Ingestion beacon publik dan webhook pihak ketiga mengizinkan origin apa pun
+      if (
+        path.startsWith('/api/track/click') ||
+        path.startsWith('/api/track/leads') ||
+        path.startsWith('/api/webhooks/')
+      ) {
+        return origin;
+      }
+      // Rute sensitif & dashboard hanya mengizinkan origin aplikasi yang terpercaya
+      if (isOriginTrusted(origin)) {
+        return origin;
+      }
+      return null;
     },
     credentials: true,
-    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: [
       'Content-Type',
       'Authorization',
@@ -234,34 +358,151 @@ app.use(
 );
 
 // -------------------------------------------------------------
-// Auth Middleware: Check Cookie or Bearer Token
+// User Profile Schema Helper & Session Utilities
 // -------------------------------------------------------------
-async function authMiddleware(c: any, next: any) {
+let usersProfileColumnsEnsured = false;
+
+async function ensureUsersProfileColumns(db: D1Database): Promise<void> {
+  if (usersProfileColumnsEnsured) return;
+  const statements = [
+    `ALTER TABLE users ADD COLUMN job_title TEXT;`,
+    `ALTER TABLE users ADD COLUMN avatar_color TEXT DEFAULT 'zinc';`,
+    `ALTER TABLE users ADD COLUMN timezone TEXT DEFAULT 'Asia/Jakarta';`,
+    `ALTER TABLE users ADD COLUMN preferences TEXT;`,
+    `ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1 NOT NULL;`,
+    `ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0 NOT NULL;`,
+    `ALTER TABLE users ADD COLUMN last_login_at TEXT;`,
+    `ALTER TABLE users ADD COLUMN last_login_ip TEXT;`,
+    `ALTER TABLE users ADD COLUMN updated_at TEXT;`,
+  ];
+  for (const sql of statements) {
+    try {
+      await db.prepare(sql).run();
+    } catch {}
+  }
+  usersProfileColumnsEnsured = true;
+}
+
+export interface UserPreferences {
+  defaultProjectId: string | null;
+  defaultPeriod: '7d' | '30d' | '90d' | 'all';
+  defaultLeadsView: 'kanban' | 'table';
+  syncMode: 'realtime' | 'saver';
+}
+
+function parseUserPreferences(raw: unknown): UserPreferences {
+  const defaults: UserPreferences = {
+    defaultProjectId: null,
+    defaultPeriod: '30d',
+    defaultLeadsView: 'kanban',
+    syncMode: 'realtime',
+  };
+  if (!raw || typeof raw !== 'string') return defaults;
+  try {
+    const parsed = JSON.parse(raw);
+    return {
+      defaultProjectId: typeof parsed.defaultProjectId === 'string' && parsed.defaultProjectId ? parsed.defaultProjectId : null,
+      defaultPeriod: ['7d', '30d', '90d', 'all'].includes(parsed.defaultPeriod) ? parsed.defaultPeriod : '30d',
+      defaultLeadsView: parsed.defaultLeadsView === 'table' ? 'table' : 'kanban',
+      syncMode: parsed.syncMode === 'saver' ? 'saver' : 'realtime',
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function formatUserProfile(row: any) {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    username: row.username,
+    jobTitle: row.job_title || '',
+    avatarColor: row.avatar_color || 'zinc',
+    timezone: row.timezone || 'Asia/Jakarta',
+    preferences: parseUserPreferences(row.preferences),
+    emailVerified: Boolean(row.email_verified),
+    lastLoginAt: row.last_login_at || null,
+    lastLoginIp: row.last_login_ip || null,
+    createdAt: row.created_at || null,
+  };
+}
+
+async function issueUserSession(
+  c: any,
+  user: { id: string; username: string; email: string; name: string; token_version?: number },
+  expirationSeconds = 24 * 60 * 60
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const token = await sign(
+    {
+      sub: user.id,
+      username: user.username,
+      email: user.email,
+      name: user.name,
+      tv: Number(user.token_version || 1),
+      iat: now,
+      exp: now + expirationSeconds,
+    },
+    getJwtSecret(c),
+    'HS256'
+  );
+
+  const isHttps = c.req.url.startsWith('https://');
+  setCookie(c, 'auth_token', token, {
+    path: '/',
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: 'Lax',
+    maxAge: expirationSeconds,
+  });
+
+  return token;
+}
+
+// -------------------------------------------------------------
+// Auth Middleware: Check Cookie or Bearer Token + token_version
+// -------------------------------------------------------------
+async function extractCurrentUser(c: any): Promise<{ id: string; username: string; email: string } | null> {
   try {
     const token =
       getCookie(c, 'auth_token') ||
       c.req.header('Authorization')?.replace(/^Bearer\s+/i, '');
-
-    if (!token) {
-      return c.json({ success: false, error: 'Unauthorized: Sesi tidak ditemukan' }, 401);
-    }
+    if (!token) return null;
 
     const payload = (await verify(token, getJwtSecret(c), 'HS256')) as any;
-    if (!payload || !payload.sub) {
-      return c.json({ success: false, error: 'Unauthorized: Token tidak valid' }, 401);
+    if (!payload || !payload.sub) return null;
+
+    // Validasi token_version di D1 agar Global Session Revocation & Account Deletion berlaku instan
+    await ensureUsersProfileColumns(c.env.DB);
+    const dbUser: any = await c.env.DB.prepare(
+      `SELECT id, username, email, token_version FROM users WHERE id = ? LIMIT 1;`
+    )
+      .bind(payload.sub)
+      .first();
+
+    if (!dbUser) return null;
+    if (Number(dbUser.token_version || 1) !== Number(payload.tv || 1)) {
+      return null;
     }
 
-    const effectiveUserId = payload.sub === 'usr_seed_epicerie' ? 'usr_mvggi2d8_n6nxd' : payload.sub;
-    c.set('user', {
-      id: effectiveUserId,
-      username: payload.username,
-      email: payload.email,
-    });
-
-    await next();
-  } catch (err: any) {
-    return c.json({ success: false, error: 'Unauthorized: Sesi kedaluwarsa atau tidak sah' }, 401);
+    return {
+      id: dbUser.id,
+      username: dbUser.username,
+      email: dbUser.email,
+    };
+  } catch {
+    return null;
   }
+}
+
+async function authMiddleware(c: any, next: any) {
+  const currentUser = await extractCurrentUser(c);
+  if (!currentUser) {
+    return c.json({ success: false, error: 'Unauthorized: Sesi tidak ditemukan, kedaluwarsa, atau telah dicabut' }, 401);
+  }
+  c.set('user', currentUser);
+  await next();
 }
 
 // -------------------------------------------------------------
@@ -582,6 +823,18 @@ app.get('/tracker.js', (c) => {
 // POST /api/auth/register
 app.post('/api/auth/register', async (c) => {
   try {
+    const rawIp =
+      c.req.header('cf-connecting-ip') ||
+      c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
+      '127.0.0.1';
+
+    if (isAuthRateLimited(rawIp)) {
+      return c.json(
+        { success: false, error: 'Terlalu banyak percobaan registrasi dari perangkat ini. Silakan tunggu 1 menit.' },
+        429
+      );
+    }
+
     const body = await c.req.json().catch(() => ({}));
     const name = String(body.name || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
@@ -609,19 +862,9 @@ app.post('/api/auth/register', async (c) => {
       );
     }
 
-    const hasUpper = /[A-Z]/.test(password);
-    const hasLower = /[a-z]/.test(password);
-    const hasNumber = /[0-9]/.test(password);
-    const hasSpecial = /[^A-Za-z0-9]/.test(password);
-
-    if (!password || password.length < 8 || !hasUpper || !hasLower || !hasNumber || !hasSpecial) {
-      return c.json(
-        {
-          success: false,
-          error: 'Kata sandi minimal 8 karakter dan wajib memuat huruf besar, huruf kecil, angka, serta simbol khusus',
-        },
-        400
-      );
+    const passwordError = validateOwaspPassword(password);
+    if (passwordError) {
+      return c.json({ success: false, error: passwordError }, 400);
     }
 
     // 2. Cek duplikasi email atau username
@@ -642,22 +885,47 @@ app.post('/api/auth/register', async (c) => {
     const passwordHash = await hashPassword(password);
     const userId = `usr_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 7)}`;
 
+    await ensureUsersProfileColumns(c.env.DB);
+    const maskedIp = anonymizeIp(rawIp);
+
     await c.env.DB.prepare(
-      `INSERT INTO users (id, name, email, username, password_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, datetime('now'));`
+      `INSERT INTO users (id, name, email, username, password_hash, token_version, last_login_at, last_login_ip, created_at)
+       VALUES (?, ?, ?, ?, ?, 1, datetime('now'), ?, datetime('now'));`
     )
-      .bind(userId, name, email, username, passwordHash)
+      .bind(userId, name, email, username, passwordHash, maskedIp)
       .run();
+
+    // 3b. Buat 3 Backup Recovery Codes sekali pakai (aman di-hash SHA-256)
+    let recoveryCodes: string[] = [];
+    try {
+      await ensureRecoveryCodesTable(c.env.DB);
+      recoveryCodes = await generateRecoveryCodesForUser(c.env.DB, userId);
+    } catch (rcErr: any) {
+      console.warn('[Register Recovery Codes Notice]', rcErr?.message);
+    }
+
+    // 4. Terbitkan Token Sesi Otomatis (Auto-Login untuk Onboarding Tanpa Friksi)
+    const token = await issueUserSession(
+      c,
+      { id: userId, username, email, name, token_version: 1 },
+      24 * 60 * 60
+    );
 
     return c.json(
       {
         success: true,
-        message: 'Registrasi berhasil. Silakan masuk.',
+        message: 'Registrasi berhasil. Selamat datang di Firenalytics!',
+        token,
+        recoveryCodes,
         data: {
           id: userId,
           name,
           email,
           username,
+          avatarColor: 'zinc',
+          timezone: 'Asia/Jakarta',
+          preferences: parseUserPreferences(null),
+          emailVerified: false,
         },
       },
       201
@@ -671,6 +939,18 @@ app.post('/api/auth/register', async (c) => {
 // POST /api/auth/login
 app.post('/api/auth/login', async (c) => {
   try {
+    const rawIp =
+      c.req.header('cf-connecting-ip') ||
+      c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
+      '127.0.0.1';
+
+    if (isAuthRateLimited(rawIp)) {
+      return c.json(
+        { success: false, error: 'Terlalu banyak percobaan masuk dari perangkat ini. Silakan tunggu 1 menit sebelum mencoba lagi.' },
+        429
+      );
+    }
+
     const body = await c.req.json().catch(() => ({}));
     const identifier = String(body.identifier || body.username || body.email || '')
       .trim()
@@ -685,9 +965,12 @@ app.post('/api/auth/login', async (c) => {
       );
     }
 
+    await ensureUsersProfileColumns(c.env.DB);
+
     // Cari user berdasarkan email ATAU username
     const user = await c.env.DB.prepare(
-      `SELECT id, name, email, username, password_hash FROM users WHERE email = ? OR username = ? LIMIT 1;`
+      `SELECT id, name, email, username, password_hash, job_title, avatar_color, timezone, preferences, token_version, email_verified, created_at
+       FROM users WHERE email = ? OR username = ? LIMIT 1;`
     )
       .bind(identifier, identifier)
       .first<any>();
@@ -703,43 +986,24 @@ app.post('/api/auth/login', async (c) => {
       return c.json({ success: false, error: GENERIC_ERROR }, 401);
     }
 
+    // Catat jejak login terakhir dengan IP tersamarkan (UU PDP compliant)
+    const maskedIp = anonymizeIp(rawIp);
+    await c.env.DB.prepare(
+      `UPDATE users SET last_login_at = datetime('now'), last_login_ip = ? WHERE id = ?;`
+    )
+      .bind(maskedIp, user.id)
+      .run()
+      .catch(() => {});
+
     // Masa berlaku token: 30 hari jika Remember Me, 1 hari jika standar
     const expirationSeconds = rememberMe ? 30 * 24 * 60 * 60 : 24 * 60 * 60;
-    const now = Math.floor(Date.now() / 1000);
-
-    const token = await sign(
-      {
-        sub: user.id,
-        username: user.username,
-        email: user.email,
-        name: user.name,
-        iat: now,
-        exp: now + expirationSeconds,
-      },
-      getJwtSecret(c),
-      'HS256'
-    );
-
-    // Set cookie HttpOnly (secure hanya jika protokol HTTPS)
-    const isHttps = c.req.url.startsWith('https://');
-    setCookie(c, 'auth_token', token, {
-      path: '/',
-      httpOnly: true,
-      secure: isHttps,
-      sameSite: 'Lax',
-      maxAge: expirationSeconds,
-    });
+    const token = await issueUserSession(c, user, expirationSeconds);
 
     return c.json({
       success: true,
       message: 'Login berhasil',
-      token, // Juga kembalikan token agar frontend bisa menyimpan di client memory jika perlu
-      data: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        username: user.username,
-      },
+      token,
+      data: formatUserProfile({ ...user, last_login_at: new Date().toISOString(), last_login_ip: maskedIp }),
     });
   } catch (error: any) {
     console.error('[Login Error]', error.message);
@@ -758,31 +1022,839 @@ app.post('/api/auth/logout', (c) => {
   return c.json({ success: true, message: 'Berhasil keluar (logout)' });
 });
 
-// GET /api/auth/me (Verifikasi sesi saat ini)
-app.get('/api/auth/me', authMiddleware, (c) => {
-  const user = c.get('user');
-  return c.json({ success: true, data: user });
+// GET /api/auth/me (Profil lengkap real-time dari D1 + ringkasan akses workspace)
+app.get('/api/auth/me', authMiddleware, async (c) => {
+  try {
+    const authUser = c.get('user');
+    if (!authUser) return c.json({ success: false, error: 'Unauthorized' }, 401);
+
+    await ensureUsersProfileColumns(c.env.DB);
+    const dbUser: any = await c.env.DB.prepare(
+      `SELECT id, name, email, username, job_title, avatar_color, timezone, preferences, email_verified, last_login_at, last_login_ip, created_at
+       FROM users WHERE id = ? LIMIT 1;`
+    )
+      .bind(authUser.id)
+      .first();
+
+    if (!dbUser) {
+      return c.json({ success: false, error: 'Akun tidak ditemukan' }, 404);
+    }
+
+    const { results: workspaceRows } = await c.env.DB.prepare(`
+      SELECT p.id, p.name, p.is_active,
+        CASE
+          WHEN p.owner_id = ? THEN 'owner'
+          ELSE COALESCE(pm.role, 'viewer')
+        END AS role
+      FROM projects p
+      LEFT JOIN project_members pm ON p.id = pm.project_id AND pm.user_id = ?
+      WHERE p.owner_id = ? OR pm.user_id = ? OR p.id = 'prj_default'
+      ORDER BY p.created_at ASC;
+    `)
+      .bind(authUser.id, authUser.id, authUser.id, authUser.id)
+      .all<any>()
+      .catch(() => ({ results: [] }));
+
+    return c.json({
+      success: true,
+      data: {
+        ...formatUserProfile(dbUser),
+        workspaces: (workspaceRows || []).map((w: any) => ({
+          id: w.id,
+          name: w.name,
+          role: w.role,
+          isActive: Boolean(w.is_active),
+        })),
+      },
+    });
+  } catch (err: any) {
+    console.error('[Auth Me Error]', err.message);
+    return c.json({ success: false, error: 'Gagal memuat profil pengguna' }, 500);
+  }
 });
 
-// Helper untuk mengekstrak identitas user dari cookie atau Authorization header
-async function extractCurrentUser(c: any): Promise<{ id: string; username: string; email: string } | null> {
+// PATCH /api/auth/profile (Perbarui identitas profil user)
+app.patch('/api/auth/profile', authMiddleware, async (c) => {
   try {
-    const token =
-      getCookie(c, 'auth_token') ||
-      c.req.header('Authorization')?.replace(/^Bearer\s+/i, '');
-    if (!token) return null;
-    const payload = (await verify(token, getJwtSecret(c), 'HS256')) as any;
-    if (!payload || !payload.sub) return null;
-    const effectiveUserId = payload.sub === 'usr_seed_epicerie' ? 'usr_mvggi2d8_n6nxd' : payload.sub;
-    return {
-      id: effectiveUserId,
-      username: payload.username,
-      email: payload.email,
+    const authUser = c.get('user');
+    if (!authUser) return c.json({ success: false, error: 'Unauthorized' }, 401);
+
+    await ensureUsersProfileColumns(c.env.DB);
+    const body = await c.req.json().catch(() => ({}));
+
+    const dbUser: any = await c.env.DB.prepare(
+      `SELECT id, name, email, username, password_hash, job_title, avatar_color, timezone, preferences, token_version, email_verified, last_login_at, last_login_ip, created_at
+       FROM users WHERE id = ? LIMIT 1;`
+    )
+      .bind(authUser.id)
+      .first();
+
+    if (!dbUser) return c.json({ success: false, error: 'Akun tidak ditemukan' }, 404);
+
+    const newName = body.name !== undefined ? sanitizeInput(body.name, 100) : dbUser.name;
+    const newJobTitle = body.jobTitle !== undefined ? sanitizeInput(body.jobTitle, 80) : (dbUser.job_title || '');
+    const allowedColors = ['zinc', 'indigo', 'emerald', 'amber', 'rose', 'sky'];
+    const newAvatarColor =
+      body.avatarColor !== undefined && allowedColors.includes(String(body.avatarColor))
+        ? String(body.avatarColor)
+        : dbUser.avatar_color || 'zinc';
+    const newTimezone =
+      body.timezone !== undefined ? sanitizeInput(body.timezone, 60) || 'Asia/Jakarta' : dbUser.timezone || 'Asia/Jakarta';
+
+    if (!newName || newName.length < 2) {
+      return c.json({ success: false, error: 'Nama lengkap minimal 2 karakter' }, 400);
+    }
+
+    const requestedEmail =
+      body.email !== undefined ? sanitizeInput(body.email, 120).toLowerCase() : dbUser.email;
+    const requestedUsername =
+      body.username !== undefined ? sanitizeInput(body.username, 30).toLowerCase() : dbUser.username;
+
+    const emailChanged = requestedEmail !== dbUser.email;
+    const usernameChanged = requestedUsername !== dbUser.username;
+
+    if (emailChanged || usernameChanged) {
+      const currentPassword = String(body.currentPassword || '');
+      if (!currentPassword || !(await verifyPassword(currentPassword, dbUser.password_hash))) {
+        return c.json(
+          { success: false, error: 'Konfirmasi kata sandi saat ini wajib valid untuk mengubah email atau username.' },
+          401
+        );
+      }
+
+      if (emailChanged && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(requestedEmail)) {
+        return c.json({ success: false, error: 'Format alamat email tidak valid' }, 400);
+      }
+      if (usernameChanged && !/^[a-zA-Z0-9_]{3,30}$/.test(requestedUsername)) {
+        return c.json({ success: false, error: 'Username harus alfanumerik (3-30 karakter)' }, 400);
+      }
+
+      const conflict = await c.env.DB.prepare(
+        `SELECT id, email, username FROM users WHERE (email = ? OR username = ?) AND id != ? LIMIT 1;`
+      )
+        .bind(requestedEmail, requestedUsername, authUser.id)
+        .first<any>();
+
+      if (conflict) {
+        return c.json(
+          {
+            success: false,
+            error: conflict.email === requestedEmail ? 'Email sudah digunakan akun lain' : 'Username sudah digunakan akun lain',
+          },
+          409
+        );
+      }
+    }
+
+    const emailVerifiedVal = emailChanged ? 0 : Number(dbUser.email_verified || 0);
+
+    await c.env.DB.prepare(`
+      UPDATE users
+      SET name = ?, email = ?, username = ?, job_title = ?, avatar_color = ?, timezone = ?, email_verified = ?, updated_at = datetime('now')
+      WHERE id = ?;
+    `)
+      .bind(newName, requestedEmail, requestedUsername, newJobTitle, newAvatarColor, newTimezone, emailVerifiedVal, authUser.id)
+      .run();
+
+    const updatedUserRow = {
+      ...dbUser,
+      name: newName,
+      email: requestedEmail,
+      username: requestedUsername,
+      job_title: newJobTitle,
+      avatar_color: newAvatarColor,
+      timezone: newTimezone,
+      email_verified: emailVerifiedVal,
     };
-  } catch {
-    return null;
+
+    // Terbitkan ulang token JWT agar klaim nama/username/email di sesi tetap sinkron
+    const token = await issueUserSession(c, updatedUserRow, 24 * 60 * 60);
+
+    return c.json({
+      success: true,
+      message: 'Profil akun berhasil diperbarui.',
+      token,
+      data: formatUserProfile(updatedUserRow),
+    });
+  } catch (err: any) {
+    console.error('[Profile Update Error]', err.message);
+    return c.json({ success: false, error: 'Gagal memperbarui profil akun' }, 500);
   }
+});
+
+// PATCH /api/auth/preferences (Simpan preferensi alur kerja analitik & CRM user)
+app.patch('/api/auth/preferences', authMiddleware, async (c) => {
+  try {
+    const authUser = c.get('user');
+    if (!authUser) return c.json({ success: false, error: 'Unauthorized' }, 401);
+
+    await ensureUsersProfileColumns(c.env.DB);
+    const body = await c.req.json().catch(() => ({}));
+
+    const sanitizedPrefs: UserPreferences = {
+      defaultProjectId:
+        typeof body.defaultProjectId === 'string' && body.defaultProjectId.trim()
+          ? sanitizeInput(body.defaultProjectId, 80)
+          : null,
+      defaultPeriod: ['7d', '30d', '90d', 'all'].includes(body.defaultPeriod) ? body.defaultPeriod : '30d',
+      defaultLeadsView: body.defaultLeadsView === 'table' ? 'table' : 'kanban',
+      syncMode: body.syncMode === 'saver' ? 'saver' : 'realtime',
+    };
+
+    await c.env.DB.prepare(`
+      UPDATE users SET preferences = ?, updated_at = datetime('now') WHERE id = ?;
+    `)
+      .bind(JSON.stringify(sanitizedPrefs), authUser.id)
+      .run();
+
+    return c.json({
+      success: true,
+      message: 'Preferensi kerja berhasil disimpan.',
+      data: sanitizedPrefs,
+    });
+  } catch (err: any) {
+    console.error('[Preferences Update Error]', err.message);
+    return c.json({ success: false, error: 'Gagal menyimpan preferensi' }, 500);
+  }
+});
+
+// POST /api/auth/revoke-sessions (Putus semua sesi aktif di perangkat lain via token_version)
+app.post('/api/auth/revoke-sessions', authMiddleware, async (c) => {
+  try {
+    const authUser = c.get('user');
+    if (!authUser) return c.json({ success: false, error: 'Unauthorized' }, 401);
+
+    await ensureUsersProfileColumns(c.env.DB);
+
+    await c.env.DB.prepare(
+      `UPDATE users SET token_version = COALESCE(token_version, 1) + 1, updated_at = datetime('now') WHERE id = ?;`
+    )
+      .bind(authUser.id)
+      .run();
+
+    const updatedUser: any = await c.env.DB.prepare(
+      `SELECT id, name, email, username, token_version FROM users WHERE id = ? LIMIT 1;`
+    )
+      .bind(authUser.id)
+      .first();
+
+    if (!updatedUser) return c.json({ success: false, error: 'Akun tidak ditemukan' }, 404);
+
+    // Terbitkan ulang token baru khusus untuk sesi perangkat saat ini
+    const newToken = await issueUserSession(c, updatedUser, 24 * 60 * 60);
+
+    return c.json({
+      success: true,
+      message: 'Seluruh sesi login di perangkat lain telah diputus secara instan.',
+      token: newToken,
+    });
+  } catch (err: any) {
+    console.error('[Revoke Sessions Error]', err.message);
+    return c.json({ success: false, error: 'Gagal memutus sesi perangkat lain' }, 500);
+  }
+});
+
+// GET /api/auth/export-data (UU PDP / GDPR Right to Data Portability)
+app.get('/api/auth/export-data', authMiddleware, async (c) => {
+  try {
+    const authUser = c.get('user');
+    if (!authUser) return c.json({ success: false, error: 'Unauthorized' }, 401);
+
+    await ensureUsersProfileColumns(c.env.DB);
+    const dbUser: any = await c.env.DB.prepare(
+      `SELECT id, name, email, username, job_title, avatar_color, timezone, preferences, email_verified, last_login_at, last_login_ip, created_at, updated_at
+       FROM users WHERE id = ? LIMIT 1;`
+    )
+      .bind(authUser.id)
+      .first();
+
+    if (!dbUser) return c.json({ success: false, error: 'Akun tidak ditemukan' }, 404);
+
+    const { results: ownedProjects } = await c.env.DB.prepare(
+      `SELECT id, name, allowed_origins, is_active, created_at FROM projects WHERE owner_id = ?;`
+    )
+      .bind(authUser.id)
+      .all<any>()
+      .catch(() => ({ results: [] }));
+
+    const { results: memberProjects } = await c.env.DB.prepare(
+      `SELECT p.id, p.name, pm.role, pm.created_at AS joined_at
+       FROM project_members pm JOIN projects p ON p.id = pm.project_id
+       WHERE pm.user_id = ?;`
+    )
+      .bind(authUser.id)
+      .all<any>()
+      .catch(() => ({ results: [] }));
+
+    return c.json({
+      exportedAt: new Date().toISOString(),
+      compliance: 'UU PDP No. 27/2022 & GDPR Art. 20 Data Portability Export',
+      account: formatUserProfile(dbUser),
+      ownedWorkspaces: ownedProjects || [],
+      memberWorkspaces: memberProjects || [],
+    });
+  } catch (err: any) {
+    console.error('[Export Data Error]', err.message);
+    return c.json({ success: false, error: 'Gagal mengekspor data akun' }, 500);
+  }
+});
+
+// DELETE /api/auth/account (UU PDP / GDPR Right to Erasure dengan Guardrail Tim)
+app.delete('/api/auth/account', authMiddleware, async (c) => {
+  try {
+    const authUser = c.get('user');
+    if (!authUser) return c.json({ success: false, error: 'Unauthorized' }, 401);
+
+    const body = await c.req.json().catch(() => ({}));
+    const confirmUsername = sanitizeInput(body.confirmUsername || '', 60).toLowerCase();
+    const currentPassword = String(body.currentPassword || '');
+
+    const dbUser: any = await c.env.DB.prepare(
+      `SELECT id, username, password_hash FROM users WHERE id = ? LIMIT 1;`
+    )
+      .bind(authUser.id)
+      .first();
+
+    if (!dbUser) return c.json({ success: false, error: 'Akun tidak ditemukan' }, 404);
+
+    if (confirmUsername !== String(dbUser.username).toLowerCase()) {
+      return c.json({ success: false, error: 'Konfirmasi username tidak cocok.' }, 400);
+    }
+
+    if (!currentPassword || !(await verifyPassword(currentPassword, dbUser.password_hash))) {
+      return c.json({ success: false, error: 'Kata sandi saat ini tidak valid.' }, 401);
+    }
+
+    // Proteksi Bisnis: Tolak hapus akun jika masih menjadi Owner workspace yang memiliki anggota tim lain
+    const sharedOwnedWorkspace: any = await c.env.DB.prepare(`
+      SELECT p.id, p.name
+      FROM projects p
+      JOIN project_members pm ON p.id = pm.project_id
+      WHERE p.owner_id = ? AND pm.user_id != ?
+      LIMIT 1;
+    `)
+      .bind(authUser.id, authUser.id)
+      .first()
+      .catch(() => null);
+
+    if (sharedOwnedWorkspace) {
+      return c.json(
+        {
+          success: false,
+          error: `Workspace "${sharedOwnedWorkspace.name}" masih memiliki anggota tim aktif. Hapus anggota tim atau bersihkan workspace tersebut di Manajemen Proyek sebelum menghapus akun.`,
+        },
+        409
+      );
+    }
+
+    await c.env.DB.prepare(`DELETE FROM users WHERE id = ?;`).bind(authUser.id).run();
+
+    deleteCookie(c, 'auth_token', {
+      path: '/',
+      httpOnly: true,
+      secure: true,
+      sameSite: 'Lax',
+    });
+
+    return c.json({
+      success: true,
+      message: 'Akun dan seluruh data personal Anda telah dihapus secara permanen.',
+    });
+  } catch (err: any) {
+    console.error('[Delete Account Error]', err.message);
+    return c.json({ success: false, error: 'Gagal menghapus akun' }, 500);
+  }
+});
+
+// -------------------------------------------------------------
+// Account Recovery & Password Reset Engine (Self-Service)
+// -------------------------------------------------------------
+async function ensurePasswordResetsTable(db: D1Database): Promise<void> {
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      token_hash TEXT UNIQUE NOT NULL,
+      expires_at TEXT NOT NULL,
+      used INTEGER DEFAULT 0 NOT NULL,
+      created_at TEXT DEFAULT (datetime('now')) NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+  `).run();
 }
+
+async function ensureRecoveryCodesTable(db: D1Database): Promise<void> {
+  await db.batch([
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS user_recovery_codes (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        code_hash TEXT NOT NULL,
+        used INTEGER DEFAULT 0 NOT NULL,
+        used_at TEXT,
+        created_at TEXT DEFAULT (datetime('now')) NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+    `),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON user_recovery_codes (user_id, used);`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_recovery_codes_hash ON user_recovery_codes (code_hash);`),
+  ]);
+}
+
+function normalizeRecoveryCode(rawCode: string): string {
+  return rawCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+async function generateRecoveryCodesForUser(db: D1Database, userId: string): Promise<string[]> {
+  // Hanguskan seluruh kode lama yang belum terpakai
+  await db.prepare(`UPDATE user_recovery_codes SET used = 1, used_at = datetime('now') WHERE user_id = ? AND used = 0;`)
+    .bind(userId)
+    .run();
+
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const plainCodes: string[] = [];
+  const insertStatements: any[] = [];
+
+  for (let i = 0; i < 3; i++) {
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    let chars = '';
+    for (let j = 0; j < 12; j++) {
+      chars += alphabet[bytes[j] % alphabet.length];
+    }
+    const formatted = `FA-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+    const codeHash = await sha256Hex(normalizeRecoveryCode(formatted));
+    const codeId = `rc_${Date.now().toString(36)}_${i}_${Math.random().toString(36).substring(2, 6)}`;
+
+    plainCodes.push(formatted);
+    insertStatements.push(
+      db.prepare(
+        `INSERT INTO user_recovery_codes (id, user_id, code_hash, used, created_at)
+         VALUES (?, ?, ?, 0, datetime('now'));`
+      ).bind(codeId, userId, codeHash)
+    );
+  }
+
+  await db.batch(insertStatements);
+  return plainCodes;
+}
+
+// POST /api/auth/forgot-password (Ajukan tautan pemulihan kata sandi)
+app.post('/api/auth/forgot-password', async (c) => {
+  try {
+    const rawIp =
+      c.req.header('cf-connecting-ip') ||
+      c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
+      '127.0.0.1';
+
+    if (isAuthRateLimited(rawIp)) {
+      return c.json(
+        { success: false, error: 'Terlalu banyak permintaan pemulihan akun dari perangkat ini. Silakan tunggu 1 menit.' },
+        429
+      );
+    }
+
+    const body = await c.req.json().catch(() => ({}));
+    const identifier = sanitizeInput(body.identifier || body.email || body.username || '', 120).toLowerCase();
+
+    if (!identifier) {
+      return c.json({ success: false, error: 'Alamat email atau username wajib diisi' }, 400);
+    }
+
+    await ensurePasswordResetsTable(c.env.DB);
+
+    const user: any = await c.env.DB.prepare(
+      `SELECT id, name, email, username FROM users WHERE LOWER(email) = ? OR LOWER(username) = ? LIMIT 1;`
+    )
+      .bind(identifier, identifier)
+      .first();
+
+    // Anti-User Enumeration: Respons identik terlepas dari ada/tidaknya akun
+    const GENERIC_SUCCESS_MESSAGE =
+      'Jika akun dengan email/username tersebut terdaftar di sistem kami, instruksi pemulihan kata sandi telah dikirimkan ke email terkait.';
+
+    if (!user) {
+      return c.json({ success: true, message: GENERIC_SUCCESS_MESSAGE });
+    }
+
+    // Buat token acak berkekuatan 32 byte
+    const rawBytes = crypto.getRandomValues(new Uint8Array(32));
+    const rawToken = bufferToHex(rawBytes.buffer);
+    const tokenHash = await sha256Hex(rawToken);
+
+    const resetId = `reset_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString(); // Berlaku 15 menit
+
+    // Hanguskan token lama yang belum terpakai untuk akun ini
+    await c.env.DB.prepare(`UPDATE password_resets SET used = 1 WHERE user_id = ? AND used = 0;`).bind(user.id).run();
+
+    // Simpan token reset baru ter-hash
+    await c.env.DB.prepare(
+      `INSERT INTO password_resets (id, user_id, token_hash, expires_at, used, created_at)
+       VALUES (?, ?, ?, ?, 0, datetime('now'));`
+    )
+      .bind(resetId, user.id, tokenHash, expiresAt)
+      .run();
+
+    const originHeader = c.req.header('origin');
+    const origin = originHeader && originHeader.startsWith('http') ? originHeader : 'https://firenalytics.vercel.app';
+    const resetUrl = `${origin}/reset-password?token=${rawToken}`;
+
+    const hasEmailProvider = Boolean(
+      (c.env.RESEND_API_KEY && c.env.RESEND_API_KEY.trim()) ||
+      (c.env.BREVO_API_KEY && c.env.BREVO_API_KEY.trim())
+    );
+
+    if (hasEmailProvider) {
+      const emailPayload = buildPasswordResetEmailContent(user.username, resetUrl);
+      const sendTask = sendTransactionalEmail(c.env, {
+        to: user.email,
+        toName: user.name,
+        ...emailPayload,
+      }).then((res) => {
+        if (!res.sent) {
+          console.warn(`[Password Recovery] Pengiriman via ${res.provider} gagal: ${res.error}`);
+        }
+      });
+
+      if (c.executionCtx && typeof c.executionCtx.waitUntil === 'function') {
+        c.executionCtx.waitUntil(sendTask);
+      } else {
+        await sendTask;
+      }
+
+      return c.json({
+        success: true,
+        message: GENERIC_SUCCESS_MESSAGE,
+        emailDispatched: true,
+      });
+    }
+
+    // Hanya pada development lokal (localhost/127.0.0.1) dan tanpa email provider:
+    // tampilkan tautan pratinjau agar developer bisa menguji secara lokal tanpa SMTP
+    if (isLocalDevEnv(c)) {
+      console.log(`[Password Recovery DEV] Tautan pemulihan untuk @${user.username}: ${resetUrl}`);
+      return c.json({
+        success: true,
+        message: GENERIC_SUCCESS_MESSAGE,
+        demoResetUrl: resetUrl,
+      });
+    }
+
+    // Produksi tanpa email provider: JANGAN pernah bocorkan tautan reset ke HTTP response
+    console.warn('[Password Recovery] RESEND_API_KEY / BREVO_API_KEY belum terkonfigurasi di produksi.');
+    return c.json({
+      success: true,
+      message: GENERIC_SUCCESS_MESSAGE,
+    });
+  } catch (err: any) {
+    console.error('[Forgot Password Error]', err.message);
+    return c.json({ success: false, error: 'Gagal memproses permohonan pemulihan kata sandi' }, 500);
+  }
+});
+
+// GET /api/auth/verify-reset-token (Verifikasi validitas token pemulihan)
+app.get('/api/auth/verify-reset-token', async (c) => {
+  try {
+    const token = String(c.req.query('token') || '').trim();
+    if (!token || token.length < 32) {
+      return c.json({ success: false, valid: false, error: 'Token pemulihan tidak valid atau tidak lengkap.' }, 400);
+    }
+
+    await ensurePasswordResetsTable(c.env.DB);
+    const tokenHash = await sha256Hex(token);
+
+    const resetRecord: any = await c.env.DB.prepare(`
+      SELECT pr.id, pr.user_id, pr.expires_at, pr.used, u.email, u.username
+      FROM password_resets pr
+      JOIN users u ON u.id = pr.user_id
+      WHERE pr.token_hash = ?
+      LIMIT 1;
+    `).bind(tokenHash).first();
+
+    if (!resetRecord) {
+      return c.json({ success: false, valid: false, error: 'Tautan pemulihan tidak ditemukan atau tidak sah.' }, 404);
+    }
+
+    if (resetRecord.used === 1) {
+      return c.json({ success: false, valid: false, error: 'Tautan pemulihan ini sudah pernah digunakan. Silakan ajukan tautan baru.' }, 410);
+    }
+
+    const now = new Date();
+    const exp = new Date(resetRecord.expires_at);
+    if (now > exp) {
+      return c.json({ success: false, valid: false, error: 'Tautan pemulihan telah kedaluwarsa (masa berlaku 15 menit). Silakan ajukan tautan baru.' }, 410);
+    }
+
+    const maskedEmail = resetRecord.email.replace(
+      /^(.)(.*)(@.*)$/,
+      (_: string, a: string, b: string, c: string) => `${a}${'*'.repeat(Math.max(1, b.length))}${c}`
+    );
+
+    return c.json({
+      success: true,
+      valid: true,
+      data: {
+        username: resetRecord.username,
+        maskedEmail,
+      },
+    });
+  } catch (err: any) {
+    console.error('[Verify Reset Token Error]', err.message);
+    return c.json({ success: false, valid: false, error: 'Gagal memverifikasi token pemulihan.' }, 500);
+  }
+});
+
+// POST /api/auth/reset-password (Perbarui kata sandi dengan token sah)
+app.post('/api/auth/reset-password', async (c) => {
+  try {
+    const rawIp =
+      c.req.header('cf-connecting-ip') ||
+      c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
+      '127.0.0.1';
+
+    if (isAuthRateLimited(rawIp)) {
+      return c.json(
+        { success: false, error: 'Terlalu banyak percobaan reset kata sandi. Silakan tunggu 1 menit.' },
+        429
+      );
+    }
+
+    const body = await c.req.json().catch(() => ({}));
+    const token = String(body.token || '').trim();
+    const newPassword = String(body.newPassword || body.password || '');
+
+    if (!token || token.length < 32) {
+      return c.json({ success: false, error: 'Token pemulihan tidak valid atau tidak lengkap' }, 400);
+    }
+
+    const passwordError = validateOwaspPassword(newPassword);
+    if (passwordError) {
+      return c.json({ success: false, error: passwordError }, 400);
+    }
+
+    await ensurePasswordResetsTable(c.env.DB);
+    const tokenHash = await sha256Hex(token);
+
+    const resetRecord: any = await c.env.DB.prepare(`
+      SELECT pr.id, pr.user_id, pr.expires_at, pr.used, u.email, u.username
+      FROM password_resets pr
+      JOIN users u ON u.id = pr.user_id
+      WHERE pr.token_hash = ?
+      LIMIT 1;
+    `).bind(tokenHash).first();
+
+    if (!resetRecord || resetRecord.used === 1) {
+      return c.json({ success: false, error: 'Tautan pemulihan tidak sah atau sudah digunakan sebelumnya.' }, 400);
+    }
+
+    const now = new Date();
+    const exp = new Date(resetRecord.expires_at);
+    if (now > exp) {
+      return c.json({ success: false, error: 'Tautan pemulihan telah kedaluwarsa. Silakan ajukan tautan baru.' }, 400);
+    }
+
+    // Hash kata sandi baru dengan PBKDF2 Web Crypto
+    const newPasswordHash = await hashPassword(newPassword);
+
+    // Eksekusi atomik pembaruan kata sandi & penandaan token
+    await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE users SET password_hash = ? WHERE id = ?;`).bind(newPasswordHash, resetRecord.user_id),
+      c.env.DB.prepare(`UPDATE password_resets SET used = 1 WHERE id = ?;`).bind(resetRecord.id),
+    ]);
+
+    return c.json({
+      success: true,
+      message: 'Kata sandi Anda berhasil diperbarui! Silakan masuk dengan kata sandi baru Anda.',
+    });
+  } catch (err: any) {
+    console.error('[Reset Password Error]', err.message);
+    return c.json({ success: false, error: 'Gagal memperbarui kata sandi' }, 500);
+  }
+});
+
+// POST /api/auth/recover-with-code (Pemulihan sandi mandiri menggunakan Backup Recovery Code)
+app.post('/api/auth/recover-with-code', async (c) => {
+  try {
+    const rawIp =
+      c.req.header('cf-connecting-ip') ||
+      c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
+      '127.0.0.1';
+
+    if (isAuthRateLimited(rawIp)) {
+      return c.json(
+        { success: false, error: 'Terlalu banyak percobaan pemulihan. Silakan tunggu 1 menit.' },
+        429
+      );
+    }
+
+    const body = await c.req.json().catch(() => ({}));
+    const identifier = sanitizeInput(body.identifier || body.email || body.username || '', 120).toLowerCase();
+    const rawCode = sanitizeInput(body.recoveryCode || body.code || '', 64);
+    const newPassword = String(body.newPassword || body.password || '');
+
+    if (!identifier || !rawCode) {
+      return c.json({ success: false, error: 'Identitas akun dan kode pemulihan wajib diisi' }, 400);
+    }
+
+    const passwordError = validateOwaspPassword(newPassword);
+    if (passwordError) {
+      return c.json({ success: false, error: passwordError }, 400);
+    }
+
+    await ensureRecoveryCodesTable(c.env.DB);
+
+    const user: any = await c.env.DB.prepare(
+      `SELECT id FROM users WHERE LOWER(email) = ? OR LOWER(username) = ? LIMIT 1;`
+    )
+      .bind(identifier, identifier)
+      .first();
+
+    const normalizedCode = normalizeRecoveryCode(rawCode);
+    const GENERIC_INVALID = 'Identitas akun atau kode pemulihan darurat tidak valid atau sudah terpakai.';
+
+    if (!user || normalizedCode.length < 10) {
+      return c.json({ success: false, error: GENERIC_INVALID }, 400);
+    }
+
+    const codeHash = await sha256Hex(normalizedCode);
+    const codeRecord: any = await c.env.DB.prepare(
+      `SELECT id FROM user_recovery_codes WHERE user_id = ? AND code_hash = ? AND used = 0 LIMIT 1;`
+    )
+      .bind(user.id, codeHash)
+      .first();
+
+    if (!codeRecord) {
+      return c.json({ success: false, error: GENERIC_INVALID }, 400);
+    }
+
+    const newPasswordHash = await hashPassword(newPassword);
+
+    await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE users SET password_hash = ? WHERE id = ?;`).bind(newPasswordHash, user.id),
+      c.env.DB.prepare(`UPDATE user_recovery_codes SET used = 1, used_at = datetime('now') WHERE id = ?;`).bind(codeRecord.id),
+    ]);
+
+    return c.json({
+      success: true,
+      message: 'Kata sandi berhasil diatur ulang menggunakan Kode Pemulihan Darurat! Silakan masuk dengan sandi baru.',
+    });
+  } catch (err: any) {
+    console.error('[Recover With Code Error]', err.message);
+    return c.json({ success: false, error: 'Gagal memproses pemulihan dengan kode darurat' }, 500);
+  }
+});
+
+// GET /api/auth/recovery-codes/status (Cek status sisa kode pemulihan user login)
+app.get('/api/auth/recovery-codes/status', authMiddleware, async (c) => {
+  try {
+    const user = c.get('user');
+    if (!user) return c.json({ success: false, error: 'Unauthorized' }, 401);
+
+    await ensureRecoveryCodesTable(c.env.DB);
+
+    const stats: any = await c.env.DB.prepare(`
+      SELECT 
+        SUM(CASE WHEN used = 0 THEN 1 ELSE 0 END) AS remainingCount,
+        COUNT(*) AS totalCount,
+        MAX(created_at) AS lastGeneratedAt
+      FROM user_recovery_codes
+      WHERE user_id = ?;
+    `)
+      .bind(user.id)
+      .first();
+
+    return c.json({
+      success: true,
+      data: {
+        remainingCount: Number(stats?.remainingCount || 0),
+        totalCount: Number(stats?.totalCount || 0),
+        lastGeneratedAt: stats?.lastGeneratedAt || null,
+      },
+    });
+  } catch (err: any) {
+    console.error('[Recovery Codes Status Error]', err.message);
+    return c.json({ success: false, error: 'Gagal memeriksa status kode pemulihan' }, 500);
+  }
+});
+
+// POST /api/auth/recovery-codes/regenerate (Buat ulang 3 kode darurat baru dengan verifikasi sandi)
+app.post('/api/auth/recovery-codes/regenerate', authMiddleware, async (c) => {
+  try {
+    const user = c.get('user');
+    if (!user) return c.json({ success: false, error: 'Unauthorized' }, 401);
+
+    const body = await c.req.json().catch(() => ({}));
+    const currentPassword = String(body.currentPassword || body.password || '');
+
+    if (!currentPassword) {
+      return c.json({ success: false, error: 'Kata sandi saat ini wajib diisi untuk membuat ulang kode pemulihan' }, 400);
+    }
+
+    const dbUser: any = await c.env.DB.prepare(
+      `SELECT id, password_hash FROM users WHERE id = ? LIMIT 1;`
+    )
+      .bind(user.id)
+      .first();
+
+    if (!dbUser || !(await verifyPassword(currentPassword, dbUser.password_hash))) {
+      return c.json({ success: false, error: 'Kata sandi saat ini tidak sesuai' }, 401);
+    }
+
+    await ensureRecoveryCodesTable(c.env.DB);
+    const recoveryCodes = await generateRecoveryCodesForUser(c.env.DB, user.id);
+
+    return c.json({
+      success: true,
+      message: '3 Kode Pemulihan Darurat baru berhasil dibuat. Simpan di tempat aman sekarang.',
+      recoveryCodes,
+    });
+  } catch (err: any) {
+    console.error('[Regenerate Recovery Codes Error]', err.message);
+    return c.json({ success: false, error: 'Gagal membuat ulang kode pemulihan' }, 500);
+  }
+});
+
+// POST /api/auth/change-password (Ubah kata sandi dari halaman profil)
+app.post('/api/auth/change-password', authMiddleware, async (c) => {
+  try {
+    const user = c.get('user');
+    if (!user) return c.json({ success: false, error: 'Unauthorized' }, 401);
+
+    const body = await c.req.json().catch(() => ({}));
+    const currentPassword = String(body.currentPassword || '');
+    const newPassword = String(body.newPassword || '');
+
+    if (!currentPassword) {
+      return c.json({ success: false, error: 'Kata sandi saat ini wajib diisi' }, 400);
+    }
+
+    const passwordError = validateOwaspPassword(newPassword);
+    if (passwordError) {
+      return c.json({ success: false, error: passwordError }, 400);
+    }
+
+    const dbUser: any = await c.env.DB.prepare(
+      `SELECT id, password_hash FROM users WHERE id = ? LIMIT 1;`
+    )
+      .bind(user.id)
+      .first();
+
+    if (!dbUser || !(await verifyPassword(currentPassword, dbUser.password_hash))) {
+      return c.json({ success: false, error: 'Kata sandi saat ini tidak sesuai' }, 401);
+    }
+
+    const newHash = await hashPassword(newPassword);
+    await c.env.DB.prepare(`UPDATE users SET password_hash = ? WHERE id = ?;`).bind(newHash, user.id).run();
+
+    return c.json({
+      success: true,
+      message: 'Kata sandi Anda berhasil diperbarui.',
+    });
+  } catch (err: any) {
+    console.error('[Change Password Error]', err.message);
+    return c.json({ success: false, error: 'Gagal memperbarui kata sandi' }, 500);
+  }
+});
 
 // -------------------------------------------------------------
 // Project & Metrics Endpoints (Protected & User-Isolated)
@@ -917,26 +1989,15 @@ app.post('/api/track/projects', async (c) => {
 app.put('/api/track/projects/:id?', async (c) => {
   try {
     const currentUser = await extractCurrentUser(c);
-    if (!currentUser) {
-      return c.json({ success: false, error: 'Unauthorized: Silakan login terlebih dahulu' }, 401);
-    }
-
     const projectId = c.req.param('id') || c.req.query('id');
     if (!projectId) {
       return c.json({ success: false, error: 'Project ID wajib disertakan' }, 400);
     }
 
-    // Verifikasi kepemilikan project
-    const project = await c.env.DB.prepare(`SELECT id, owner_id FROM projects WHERE id = ? LIMIT 1;`)
-      .bind(projectId)
-      .first<any>();
-
-    if (!project) {
-      return c.json({ success: false, error: 'Project tidak ditemukan' }, 404);
-    }
-
-    if (project.owner_id && project.owner_id !== currentUser.id) {
-      return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses untuk mengubah project ini' }, 403);
+    // Verifikasi hak akses admin/owner project
+    const adminCheck = await hasProjectAdminAccess(c.env.DB, projectId, currentUser?.id);
+    if (!adminCheck.allowed) {
+      return c.json({ success: false, error: adminCheck.error }, (adminCheck.status as any) || 403);
     }
 
     const body = await c.req.json().catch(() => ({}));
@@ -984,26 +2045,15 @@ app.put('/api/track/projects/:id?', async (c) => {
 app.delete('/api/track/projects/:id?', async (c) => {
   try {
     const currentUser = await extractCurrentUser(c);
-    if (!currentUser) {
-      return c.json({ success: false, error: 'Unauthorized: Silakan login terlebih dahulu' }, 401);
-    }
-
     const projectId = c.req.param('id') || c.req.query('id');
     if (!projectId) {
       return c.json({ success: false, error: 'Project ID wajib disertakan' }, 400);
     }
 
-    // Verifikasi kepemilikan project
-    const project = await c.env.DB.prepare(`SELECT id, owner_id FROM projects WHERE id = ? LIMIT 1;`)
-      .bind(projectId)
-      .first<any>();
-
-    if (!project) {
-      return c.json({ success: false, error: 'Project tidak ditemukan' }, 404);
-    }
-
-    if (project.owner_id && project.owner_id !== currentUser.id) {
-      return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses untuk menghapus project ini' }, 403);
+    // Verifikasi hak akses admin/owner project
+    const adminCheck = await hasProjectAdminAccess(c.env.DB, projectId, currentUser?.id);
+    if (!adminCheck.allowed) {
+      return c.json({ success: false, error: adminCheck.error }, (adminCheck.status as any) || 403);
     }
 
     // Hapus metrics, events, aliases, api keys, dan project secara bersih
@@ -1051,22 +2101,74 @@ async function ensureAliasesTable(db: D1Database) {
   }
 }
 
+// -------------------------------------------------------------
+// GET /api/track/sync-state (Ultra-lightweight state check with ETag / HTTP 304 for zero-cost real-time sync)
+// -------------------------------------------------------------
+app.get('/api/track/sync-state', async (c) => {
+  try {
+    const projectId = (c.req.query('projectId') || 'prj_default').trim();
+    const currentUser = await extractCurrentUser(c);
+
+    // Verifikasi hak akses membaca project
+    const canRead = await hasProjectReadAccess(c.env.DB, projectId, currentUser?.id);
+    if (!canRead) {
+      return c.json({ success: false, error: 'Forbidden' }, 403);
+    }
+
+    // Ambil timestamp event terakhir dan lead terakhir secara efisien via index D1
+    const [lastEventRow, lastLeadRow]: any = await c.env.DB.batch([
+      c.env.DB.prepare(`SELECT MAX(created_at) as latest FROM click_events WHERE project_id = ?;`).bind(projectId),
+      c.env.DB.prepare(`SELECT MAX(last_contact_at) as latest FROM inbound_leads WHERE project_id = ?;`).bind(projectId),
+    ]);
+
+    const latestEvent = lastEventRow?.results?.[0]?.latest || '';
+    const latestLead = lastLeadRow?.results?.[0]?.latest || '';
+
+    // Bentuk ETag deterministik berbasis timestamp mutasi
+    const stateSignature = `${projectId}:${latestEvent}:${latestLead}`;
+    const clientEtag = c.req.header('if-none-match');
+    const etag = `W/"${stateSignature.replace(/[^a-zA-Z0-9_:-]/g, '')}"`;
+
+    if (clientEtag && clientEtag === etag) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          'ETag': etag,
+          'Cache-Control': 'no-cache, must-revalidate',
+        },
+      });
+    }
+
+    return c.json(
+      {
+        success: true,
+        projectId,
+        latestEventAt: latestEvent,
+        latestLeadAt: latestLead,
+        hasUpdates: true,
+      },
+      200,
+      {
+        'ETag': etag,
+        'Cache-Control': 'no-cache, must-revalidate',
+      }
+    );
+  } catch (err: any) {
+    console.error('[Sync State Error]', err.message);
+    return c.json({ success: false, error: 'Failed to check sync state' }, 500);
+  }
+});
+
 // GET /api/track/metrics (Cek kepemilikan project sebelum menampilkan)
 app.get('/api/track/metrics', async (c) => {
   try {
     const projectId = c.req.query('projectId') || 'prj_default';
     const currentUser = await extractCurrentUser(c);
 
-    // Verifikasi kepemilikan project di D1
-    const project = await c.env.DB.prepare(`SELECT id, owner_id FROM projects WHERE id = ? LIMIT 1;`)
-      .bind(projectId)
-      .first<any>();
-
-    if (project && project.owner_id) {
-      // Jika project memiliki pemilik, pastikan user yang login adalah pemiliknya
-      if (!currentUser || currentUser.id !== project.owner_id) {
-        return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses ke project ini' }, 403);
-      }
+    // Verifikasi hak akses membaca project
+    const canRead = await hasProjectReadAccess(c.env.DB, projectId, currentUser?.id);
+    if (!canRead) {
+      return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses ke project ini' }, 403);
     }
 
     await ensureAliasesTable(c.env.DB);
@@ -1125,15 +2227,10 @@ app.get('/api/track/events', async (c) => {
     const projectId = c.req.query('projectId') || 'prj_default';
     const currentUser = await extractCurrentUser(c);
 
-    // Verifikasi kepemilikan project di D1
-    const project = await c.env.DB.prepare(`SELECT id, owner_id FROM projects WHERE id = ? LIMIT 1;`)
-      .bind(projectId)
-      .first<any>();
-
-    if (project && project.owner_id) {
-      if (!currentUser || currentUser.id !== project.owner_id) {
-        return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses ke project ini' }, 403);
-      }
+    // Verifikasi hak akses membaca project
+    const canRead = await hasProjectReadAccess(c.env.DB, projectId, currentUser?.id);
+    if (!canRead) {
+      return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses ke project ini' }, 403);
     }
 
     await ensureAliasesTable(c.env.DB);
@@ -1186,14 +2283,10 @@ app.get('/api/track/aliases', async (c) => {
     const projectId = c.req.query('projectId') || 'prj_default';
     const currentUser = await extractCurrentUser(c);
 
-    const project = await c.env.DB.prepare(`SELECT id, owner_id FROM projects WHERE id = ? LIMIT 1;`)
-      .bind(projectId)
-      .first<any>();
-
-    if (project && project.owner_id) {
-      if (!currentUser || currentUser.id !== project.owner_id) {
-        return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses ke project ini' }, 403);
-      }
+    // Verifikasi hak akses membaca project
+    const canRead = await hasProjectReadAccess(c.env.DB, projectId, currentUser?.id);
+    if (!canRead) {
+      return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses ke project ini' }, 403);
     }
 
     await ensureAliasesTable(c.env.DB);
@@ -1227,18 +2320,9 @@ app.post('/api/track/aliases', async (c) => {
     }
 
     const currentUser = await extractCurrentUser(c);
-    const project = await c.env.DB.prepare(`SELECT id, owner_id FROM projects WHERE id = ? LIMIT 1;`)
-      .bind(projectId)
-      .first<any>();
-
-    if (!project) {
-      return c.json({ success: false, error: 'Project tidak ditemukan' }, 404);
-    }
-
-    if (project.owner_id) {
-      if (!currentUser || currentUser.id !== project.owner_id) {
-        return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses untuk mengubah project ini' }, 403);
-      }
+    const writeCheck = await hasProjectWriteAccess(c.env.DB, projectId, currentUser?.id);
+    if (!writeCheck.allowed) {
+      return c.json({ success: false, error: writeCheck.error }, (writeCheck.status as any) || 403);
     }
 
     await ensureAliasesTable(c.env.DB);
@@ -1295,14 +2379,9 @@ app.delete('/api/track/aliases', async (c) => {
     }
 
     const currentUser = await extractCurrentUser(c);
-    const project = await c.env.DB.prepare(`SELECT id, owner_id FROM projects WHERE id = ? LIMIT 1;`)
-      .bind(projectId)
-      .first<any>();
-
-    if (project && project.owner_id) {
-      if (!currentUser || currentUser.id !== project.owner_id) {
-        return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses untuk mengubah project ini' }, 403);
-      }
+    const writeCheck = await hasProjectWriteAccess(c.env.DB, projectId, currentUser?.id);
+    if (!writeCheck.allowed) {
+      return c.json({ success: false, error: writeCheck.error }, (writeCheck.status as any) || 403);
     }
 
     await ensureAliasesTable(c.env.DB);
@@ -1428,18 +2507,9 @@ app.get('/api/track/projects/:id/keys', async (c) => {
     const projectId = c.req.param('id');
     const currentUser = await extractCurrentUser(c);
 
-    const project = await c.env.DB.prepare(`SELECT id, owner_id FROM projects WHERE id = ? LIMIT 1;`)
-      .bind(projectId)
-      .first<any>();
-
-    if (!project) {
-      return c.json({ success: false, error: 'Project tidak ditemukan' }, 404);
-    }
-
-    if (project.owner_id) {
-      if (!currentUser || currentUser.id !== project.owner_id) {
-        return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses ke project ini' }, 403);
-      }
+    const adminCheck = await hasProjectAdminAccess(c.env.DB, projectId, currentUser?.id);
+    if (!adminCheck.allowed) {
+      return c.json({ success: false, error: adminCheck.error }, (adminCheck.status as any) || 403);
     }
 
     await ensureApiKeysTable(c.env.DB);
@@ -1466,18 +2536,9 @@ app.post('/api/track/projects/:id/keys', async (c) => {
     const projectId = c.req.param('id');
     const currentUser = await extractCurrentUser(c);
 
-    const project = await c.env.DB.prepare(`SELECT id, owner_id FROM projects WHERE id = ? LIMIT 1;`)
-      .bind(projectId)
-      .first<any>();
-
-    if (!project) {
-      return c.json({ success: false, error: 'Project tidak ditemukan' }, 404);
-    }
-
-    if (project.owner_id) {
-      if (!currentUser || currentUser.id !== project.owner_id) {
-        return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses untuk membuat API key pada project ini' }, 403);
-      }
+    const adminCheck = await hasProjectAdminAccess(c.env.DB, projectId, currentUser?.id);
+    if (!adminCheck.allowed) {
+      return c.json({ success: false, error: adminCheck.error }, (adminCheck.status as any) || 403);
     }
 
     const body = await c.req.json().catch(() => ({}));
@@ -1521,18 +2582,9 @@ app.delete('/api/track/projects/:id/keys/:keyId', async (c) => {
     const keyId = c.req.param('keyId');
     const currentUser = await extractCurrentUser(c);
 
-    const project = await c.env.DB.prepare(`SELECT id, owner_id FROM projects WHERE id = ? LIMIT 1;`)
-      .bind(projectId)
-      .first<any>();
-
-    if (!project) {
-      return c.json({ success: false, error: 'Project tidak ditemukan' }, 404);
-    }
-
-    if (project.owner_id) {
-      if (!currentUser || currentUser.id !== project.owner_id) {
-        return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki izin untuk mencabut API key ini' }, 403);
-      }
+    const adminCheck = await hasProjectAdminAccess(c.env.DB, projectId, currentUser?.id);
+    if (!adminCheck.allowed) {
+      return c.json({ success: false, error: adminCheck.error }, (adminCheck.status as any) || 403);
     }
 
     await ensureApiKeysTable(c.env.DB);
@@ -2128,8 +3180,8 @@ app.post('/api/track/click', async (c) => {
         return;
       }
 
-      if (writeKey && project.public_write_key !== writeKey) {
-        console.warn(`[Security Rejected] Invalid write key for project "${projectId}"`);
+      if (!writeKey || !project.public_write_key || !timingSafeEqual(String(writeKey), String(project.public_write_key))) {
+        console.warn(`[Security Rejected] Missing or invalid write key for project "${projectId}"`);
         return;
       }
 
@@ -2218,6 +3270,18 @@ app.post('/api/track/click', async (c) => {
 // -------------------------------------------------------------
 app.post('/api/track/leads', async (c) => {
   try {
+    const rawIp =
+      c.req.header('cf-connecting-ip') ||
+      c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
+      '127.0.0.1';
+
+    if (isRateLimited(rawIp)) {
+      return c.json(
+        { success: false, error: 'Terlalu banyak permintaan formulir. Silakan coba beberapa saat lagi.' },
+        429
+      );
+    }
+
     let body: any = {};
     const contentType = c.req.header('content-type') || '';
     if (contentType.includes('application/json')) {
@@ -2231,15 +3295,33 @@ app.post('/api/track/leads', async (c) => {
       c.req.header('x-project-id') || body.projectId || body.project_id || 'prj_default';
     const writeKey = c.req.header('x-write-key') || body.writeKey || body.write_key;
 
-    // Resolve owner / user of project
-    let userId: string = 'usr_default';
+    // Resolve project & periksa status aktif
     const project: any = await c.env.DB.prepare(
-      `SELECT id, owner_id FROM projects WHERE id = ? LIMIT 1;`
+      `SELECT id, owner_id, public_write_key, allowed_origins, is_active FROM projects WHERE id = ? LIMIT 1;`
     )
       .bind(projectId)
       .first();
 
-    if (project && project.owner_id) {
+    if (!project || !project.is_active) {
+      return c.json({ success: false, error: 'Project tidak ditemukan atau dinonaktifkan.' }, 404);
+    }
+
+    // Validasi origin terhadap allowed_origins project
+    const originHeader = c.req.header('origin') || c.req.header('referer') || null;
+    if (!isOriginAllowed(originHeader, project.allowed_origins)) {
+      return c.json(
+        { success: false, error: 'Forbidden: Domain pengirim formulir tidak terdaftar dalam whitelist proyek ini.' },
+        403
+      );
+    }
+
+    // Jika write-key disertakan, verifikasi kesesuaiannya
+    if (writeKey && project.public_write_key && writeKey !== project.public_write_key) {
+      return c.json({ success: false, error: 'Unauthorized: Public write key tidak valid.' }, 401);
+    }
+
+    let userId: string = 'usr_default';
+    if (project.owner_id) {
       userId = project.owner_id;
     } else {
       const firstUser: any = await c.env.DB.prepare(
@@ -2250,14 +3332,15 @@ app.post('/api/track/leads', async (c) => {
       }
     }
 
-    const name = String(body.name || body.senderName || body.fullName || 'Prospek Web').trim();
-    const email = String(body.email || body.senderEmail || '').trim();
-    const phone = String(body.phone || body.phoneNumber || body.whatsapp || '').trim();
+    // Sanitasi input teks secara ketat guna menangkal XSS & karakter kontrol tersembunyi
+    const name = sanitizeInput(body.name || body.senderName || body.fullName || 'Prospek Web', 100);
+    const email = sanitizeInput(body.email || body.senderEmail || '', 120).toLowerCase();
+    const phone = sanitizeInput(body.phone || body.phoneNumber || body.whatsapp || '', 40);
     const handle = phone || email || `@web_${Date.now().toString(36)}`;
     const externalSenderId = phone || email || `form_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
-    const message = String(body.message || body.lastMessage || body.notes || 'Inquiry formulir website').trim();
-    const source = String(body.source || body.sourceAttribution || 'website_form').trim();
-    const dealValue = Number(body.dealValue || body.value) || 0;
+    const message = sanitizeInput(body.message || body.lastMessage || body.notes || 'Inquiry formulir website', 2000);
+    const source = sanitizeInput(body.source || body.sourceAttribution || 'website_form', 60);
+    const dealValue = Math.max(0, Number(body.dealValue || body.value) || 0);
     const leadId = `lead_website_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
 
     await c.env.DB.prepare(

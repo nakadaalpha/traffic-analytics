@@ -1,11 +1,18 @@
 import { Hono } from 'hono';
 import { ensureSocialTables, extractUser } from '../composio/routes';
 import type { Bindings, Variables } from '../../worker';
+import {
+  checkRateLimit,
+  isLocalDevEnv,
+  sanitizeInput,
+  timingSafeEqual,
+  verifyMetaHmacSha256,
+} from '../../lib/security';
 
 export const webhookRouter = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 
-// Default fallback verify token for Meta Webhooks
-const DEFAULT_META_VERIFY_TOKEN = 'firenalytics_meta_webhook_secret';
+// Default fallback verify token ONLY untuk development lokal
+const DEV_ONLY_META_VERIFY_TOKEN = 'firenalytics_meta_webhook_secret';
 
 /**
  * Resolves a valid project_id and user_id that strictly exist in database
@@ -62,13 +69,13 @@ async function resolveValidProjectAndUser(
     ).first();
   }
 
-  // 6. Guarantee project existence if table was empty
+  // 6. Guarantee project existence if table was empty (resolving owner dynamically)
   if (!resolvedProject) {
-    const validUserId = resolvedUser?.id || 'usr_seed_epicerie';
+    const validUserId = resolvedUser?.id || null;
     const fallbackProjectId = 'prj_default';
     await db.prepare(
-      `INSERT OR IGNORE INTO projects (id, name, owner_id, write_key, is_active)
-       VALUES (?, 'Default Workspace', ?, 'pk_live_default', 1);`
+      `INSERT OR IGNORE INTO projects (id, name, owner_id, public_write_key, is_active)
+       VALUES (?, 'Default Web Project', ?, 'pk_live_demo12345', 1);`
     )
       .bind(fallbackProjectId, validUserId)
       .run();
@@ -88,17 +95,22 @@ async function resolveValidProjectAndUser(
 // -------------------------------------------------------------
 webhookRouter.get('/meta', async (c) => {
   const mode = c.req.query('hub.mode');
-  const token = c.req.query('hub.verify_token');
+  const token = String(c.req.query('hub.verify_token') || '');
   const challenge = c.req.query('hub.challenge');
 
-  const expectedToken = c.env.META_WEBHOOK_VERIFY_TOKEN || DEFAULT_META_VERIFY_TOKEN;
+  const expectedToken =
+    c.env.META_WEBHOOK_VERIFY_TOKEN || (isLocalDevEnv(c) ? DEV_ONLY_META_VERIFY_TOKEN : '');
 
-  if (mode === 'subscribe' && token === expectedToken) {
+  if (!expectedToken) {
+    return c.text('Service Unavailable: META_WEBHOOK_VERIFY_TOKEN belum dikonfigurasi di produksi', 503);
+  }
+
+  if (mode === 'subscribe' && timingSafeEqual(token, expectedToken)) {
     console.log('[Meta Webhook] Verification successful. Handshake confirmed for mode: subscribe');
     return c.text(challenge || 'ok', 200);
   }
 
-  console.warn('[Meta Webhook] Verification rejected. Token mismatch or invalid mode:', { mode, token });
+  console.warn('[Meta Webhook] Verification rejected. Token mismatch or invalid mode');
   return c.text('Forbidden: Invalid verify token', 403);
 });
 
@@ -108,9 +120,32 @@ webhookRouter.get('/meta', async (c) => {
 // -------------------------------------------------------------
 webhookRouter.post('/meta', async (c) => {
   try {
+    const rawIp =
+      c.req.header('cf-connecting-ip') ||
+      c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
+      '127.0.0.1';
+    if (checkRateLimit('webhook', rawIp, 120, 60_000)) {
+      return c.json({ error: 'Too Many Requests' }, 429);
+    }
+
+    const rawBody = await c.req.text();
+    if (c.env.META_APP_SECRET) {
+      const sigHeader = c.req.header('x-hub-signature-256');
+      const validSig = await verifyMetaHmacSha256(rawBody, sigHeader, c.env.META_APP_SECRET);
+      if (!validSig) {
+        console.warn('[Meta Webhook] Rejected inbound webhook: Invalid X-Hub-Signature-256');
+        return c.json({ error: 'Unauthorized: Invalid Meta webhook signature' }, 401);
+      }
+    }
+
     await ensureSocialTables(c.env.DB);
 
-    const body: any = await c.req.json().catch(() => null);
+    let body: any = null;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      body = null;
+    }
     if (!body || typeof body !== 'object') {
       return c.json({ error: 'Invalid JSON payload' }, 400);
     }
@@ -408,6 +443,14 @@ webhookRouter.post('/meta', async (c) => {
 // -------------------------------------------------------------
 webhookRouter.post('/leads', async (c) => {
   try {
+    const rawIp =
+      c.req.header('cf-connecting-ip') ||
+      c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
+      '127.0.0.1';
+    if (checkRateLimit('webhook', rawIp, 40, 60_000)) {
+      return c.json({ success: false, error: 'Too Many Requests: Melebihi batas pengiriman webhook per menit' }, 429);
+    }
+
     await ensureSocialTables(c.env.DB);
     const body: any = await c.req.json().catch(() => null);
 
@@ -415,24 +458,43 @@ webhookRouter.post('/leads', async (c) => {
       return c.json({ success: false, error: 'Bad Request: JSON payload diperlukan' }, 400);
     }
 
-    const projectId = String(body.projectId || c.req.query('projectId') || '').trim() || null;
-    const platform = String(body.platform || 'website').toLowerCase();
-    const senderName = String(body.name || body.senderName || 'Pengunjung Website').trim();
-    const externalSenderId = String(
-      body.phone || body.email || body.senderId || `web_${Date.now()}`
-    ).trim();
-    const senderHandle = String(body.email || body.phone || body.handle || '').trim() || null;
-    const messageText = String(
-      body.message || body.notes || body.inquiry || 'Inquiry formulir kontak website'
-    ).trim();
-    const dealValue = Number(body.dealValue) || 0;
-    const source = String(body.source || body.sourceAttribution || 'form_webhook').trim();
+    const projectId = sanitizeInput(body.projectId || c.req.query('projectId') || c.req.header('x-project-id') || '', 80) || null;
+    const writeKey = sanitizeInput(body.writeKey || body.write_key || c.req.query('writeKey') || c.req.header('x-write-key') || '', 120);
 
-    // Resolve valid project and user from database
+    if (!projectId) {
+      return c.json({ success: false, error: 'Bad Request: Parameter projectId wajib disertakan' }, 400);
+    }
+
+    const targetProject: any = await c.env.DB.prepare(
+      `SELECT id, owner_id, public_write_key, is_active FROM projects WHERE id = ? LIMIT 1;`
+    ).bind(projectId).first();
+
+    if (!targetProject || !targetProject.is_active) {
+      return c.json({ success: false, error: 'Not Found: Project tidak ditemukan atau nonaktif' }, 404);
+    }
+
+    if (writeKey && targetProject.public_write_key && !timingSafeEqual(writeKey, String(targetProject.public_write_key))) {
+      return c.json({ success: false, error: 'Unauthorized: Write key tidak valid' }, 401);
+    }
+
+    const platform = sanitizeInput(body.platform || 'website', 40).toLowerCase() || 'website';
+    const senderName = sanitizeInput(body.name || body.senderName || 'Pengunjung Website', 120) || 'Pengunjung Website';
+    const externalSenderId = sanitizeInput(
+      body.phone || body.email || body.senderId || `web_${Date.now()}`,
+      120
+    );
+    const senderHandle = sanitizeInput(body.email || body.phone || body.handle || '', 120) || null;
+    const messageText = sanitizeInput(
+      body.message || body.notes || body.inquiry || 'Inquiry formulir kontak website',
+      2000
+    ) || 'Inquiry formulir kontak website';
+    const dealValue = Math.max(0, Number(body.dealValue) || 0);
+    const source = sanitizeInput(body.source || body.sourceAttribution || 'form_webhook', 80) || 'form_webhook';
+
     const { projectId: effectiveProjectId, userId: effectiveUserId } = await resolveValidProjectAndUser(
       c.env.DB,
-      projectId,
-      null
+      targetProject.id,
+      targetProject.owner_id
     );
 
     const result = await ingestLeadEvent(c.env.DB, {
@@ -467,24 +529,47 @@ webhookRouter.post('/leads', async (c) => {
 // -------------------------------------------------------------
 webhookRouter.post('/tiktok', async (c) => {
   try {
+    const rawIp =
+      c.req.header('cf-connecting-ip') ||
+      c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
+      '127.0.0.1';
+    if (checkRateLimit('webhook', rawIp, 40, 60_000)) {
+      return c.json({ success: false, error: 'Too Many Requests: Melebihi batas permintaan webhook' }, 429);
+    }
+
     await ensureSocialTables(c.env.DB);
     const body: any = await c.req.json().catch(() => ({}));
 
+    const requestedProjectId = sanitizeInput(body.projectId || c.req.query('projectId') || c.req.header('x-project-id') || '', 80);
+    const writeKey = sanitizeInput(body.writeKey || c.req.query('writeKey') || c.req.header('x-write-key') || '', 120);
+
+    if (requestedProjectId) {
+      const targetProject: any = await c.env.DB.prepare(
+        `SELECT id, owner_id, public_write_key, is_active FROM projects WHERE id = ? LIMIT 1;`
+      ).bind(requestedProjectId).first();
+      if (!targetProject || !targetProject.is_active) {
+        return c.json({ success: false, error: 'Not Found: Project tidak ditemukan atau nonaktif' }, 404);
+      }
+      if (writeKey && targetProject.public_write_key && !timingSafeEqual(writeKey, String(targetProject.public_write_key))) {
+        return c.json({ success: false, error: 'Unauthorized: Write key tidak valid' }, 401);
+      }
+    }
+
     // TikTok Lead Gen webhook delivers lead event data or test webhook
-    const leadId = String(body.lead_id || body.leadId || `tt_lead_${Date.now()}`);
+    const leadId = sanitizeInput(body.lead_id || body.leadId || `tt_lead_${Date.now()}`, 80);
     const adId = body.ad_id || body.adId || null;
     const formFields = Array.isArray(body.fields) ? body.fields : (body.form_data || []);
 
-    let senderName = String(body.name || body.senderName || 'Prospek Iklan TikTok').trim();
-    let senderPhone = String(body.phone || body.phone_number || '').trim();
-    let senderEmail = String(body.email || '').trim();
-    let messageText = String(body.message || body.messageText || '').trim();
+    let senderName = sanitizeInput(body.name || body.senderName || 'Prospek Iklan TikTok', 120) || 'Prospek Iklan TikTok';
+    let senderPhone = sanitizeInput(body.phone || body.phone_number || '', 40);
+    let senderEmail = sanitizeInput(body.email || '', 120);
+    let messageText = sanitizeInput(body.message || body.messageText || '', 2000);
 
     // Parse standard TikTok Lead Gen form fields array: [{ field_key: 'NAME', field_value: '...' }, ...]
     if (Array.isArray(formFields)) {
       for (const field of formFields) {
-        const key = String(field.field_key || field.key || '').toUpperCase();
-        const val = String(field.field_value || field.value || '').trim();
+        const key = sanitizeInput(field.field_key || field.key || '', 60).toUpperCase();
+        const val = sanitizeInput(field.field_value || field.value || '', 500);
         if (key.includes('NAME') && val) senderName = val;
         else if ((key.includes('PHONE') || key.includes('WHATSAPP') || key.includes('MOBILE')) && val) senderPhone = val;
         else if (key.includes('EMAIL') && val) senderEmail = val;
@@ -498,7 +583,7 @@ webhookRouter.post('/tiktok', async (c) => {
 
     const { projectId: effectiveProjectId, userId: effectiveUserId } = await resolveValidProjectAndUser(
       c.env.DB,
-      body.projectId,
+      requestedProjectId || undefined,
       body.userId
     );
 
@@ -538,37 +623,62 @@ webhookRouter.post('/tiktok', async (c) => {
 // -------------------------------------------------------------
 webhookRouter.post('/test-simulate', async (c) => {
   try {
+    const authUser = await extractUser(c);
+    if (!authUser) {
+      return c.json(
+        { success: false, error: 'Unauthorized: Sesi login diperlukan untuk menjalankan simulasi webhook.' },
+        401
+      );
+    }
+
     await ensureSocialTables(c.env.DB);
     const body: any = await c.req.json().catch(() => ({}));
 
-    const eventType = String(body.eventType || 'MESSAGE').toUpperCase();
-    const platform = String(body.platform || 'instagram').toLowerCase();
-    const projectId = String(body.projectId || '').trim() || null;
+    const eventType = sanitizeInput(body.eventType || 'MESSAGE', 40).toUpperCase();
+    const platform = sanitizeInput(body.platform || 'instagram', 40).toLowerCase();
+    const projectId = sanitizeInput(body.projectId || '', 80) || null;
+
+    // Pastikan pengguna memiliki hak tulis (owner/editor) atas project target
+    if (projectId) {
+      const proj: any = await c.env.DB.prepare(
+        `SELECT id, owner_id FROM projects WHERE id = ? LIMIT 1;`
+      ).bind(projectId).first();
+      if (!proj) {
+        return c.json({ success: false, error: 'Project tidak ditemukan.' }, 404);
+      }
+      if (proj.owner_id !== authUser.id) {
+        const member: any = await c.env.DB.prepare(
+          `SELECT role FROM project_members WHERE project_id = ? AND user_id = ? LIMIT 1;`
+        ).bind(projectId, authUser.id).first();
+        if (!member || (member.role !== 'owner' && member.role !== 'editor')) {
+          return c.json({ success: false, error: 'Forbidden: Anda tidak memiliki akses ke project ini.' }, 403);
+        }
+      }
+    }
+
     const defaultSenderName = platform === 'whatsapp'
       ? 'Budi Pratama (Simulasi WA)'
       : platform === 'tiktok'
         ? 'Citra TikTok Creator'
         : 'Rian Santoso (Simulasi IG)';
-    const senderName = String(body.senderName || defaultSenderName).trim();
+    const senderName = sanitizeInput(body.senderName || defaultSenderName, 120) || defaultSenderName;
     const defaultSenderHandle = platform === 'whatsapp'
       ? '+6281298765432'
       : platform === 'tiktok'
         ? '@citra_creator'
         : '@rian_simulasi';
-    const senderHandle = String(body.senderHandle || defaultSenderHandle).trim();
+    const senderHandle = sanitizeInput(body.senderHandle || defaultSenderHandle, 120) || defaultSenderHandle;
     const defaultMessage = platform === 'tiktok'
       ? 'Halo Kak! Saya lihat konten video TikTok Anda dan tertarik dengan layanannya. Ada info promo bulan ini?'
       : 'Halo min, saya tertarik dengan layanan FireUp. Bisa minta pricelist dan jadwal diskusi?';
-    const messageText = String(body.messageText || defaultMessage).trim();
-    const rawExternalId = body.externalSenderId ? String(body.externalSenderId).trim() : '';
+    const messageText = sanitizeInput(body.messageText || defaultMessage, 2000) || defaultMessage;
+    const rawExternalId = body.externalSenderId ? sanitizeInput(body.externalSenderId, 120) : '';
     const externalSenderId = rawExternalId || (platform === 'whatsapp' ? '6281298765432' : (senderHandle.replace('@', '') || `sim_user_${Date.now().toString().slice(-6)}`));
 
-    // Try extracting authenticated user from cookie/token or resolve valid project and user
-    const authUser = await extractUser(c);
     const { projectId: effectiveProjectId, userId: effectiveUserId } = await resolveValidProjectAndUser(
       c.env.DB,
       projectId,
-      authUser?.id
+      authUser.id
     );
 
     // If event is a Native Read Receipt (admin opened the chat in mobile app)
