@@ -223,72 +223,20 @@ function PostThumbnail({
 }) {
   const [currentUrl, setCurrentUrl] = useState<string | null>(post.thumbnailUrl);
   const [hasError, setHasError] = useState(false);
-  const [isAutoHealing, setIsAutoHealing] = useState(false);
-  const autoHealAttempted = React.useRef(false);
 
   useEffect(() => {
     setCurrentUrl(post.thumbnailUrl);
     setHasError(false);
   }, [post.thumbnailUrl]);
 
-  // Cek apakah URL Instagram kadaluarsa secara deterministik (&oe=...)
-  const isExpired = post.platform === 'instagram' && isInstagramUrlExpired(currentUrl);
-
-  // Silent Auto-Heal: Jika URL kedaluwarsa atau terjadi image error, minta backend mirror ke R2 secara otomatis
-  useEffect(() => {
-    if ((isExpired || hasError) && !isAutoHealing && !autoHealAttempted.current) {
-      autoHealAttempted.current = true;
-      setIsAutoHealing(true);
-
-      fetch(`/api/composio/posts/${encodeURIComponent(post.id)}/refresh-thumbnail`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-      })
-        .then((r) => r.json())
-        .then((data) => {
-          if (data.success && data.thumbnailUrl) {
-            setCurrentUrl(data.thumbnailUrl);
-            setHasError(false);
-            if (onThumbnailUpdated) {
-              onThumbnailUpdated(post.id, data.thumbnailUrl);
-            }
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          setIsAutoHealing(false);
-        });
-    }
-  }, [isExpired, hasError, isAutoHealing, post.id, onThumbnailUpdated]);
-
-  // State: Sedang dalam proses auto-healing di latar belakang -> Tampilkan Shimmer Elegan
-  if (isAutoHealing) {
+  // Jika URL benar-benar kosong atau gambar gagal dimuat, tampilkan fallback card elegan tanpa request jaringan berlebih
+  if (!currentUrl || hasError) {
     return (
-      <div className="relative rounded-lg overflow-hidden bg-zinc-900/90 aspect-[3/4] p-3.5 flex flex-col justify-between border border-zinc-800 animate-pulse text-left">
-        <div className="flex items-center justify-between gap-1">
-          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-white/10 text-zinc-300 flex items-center gap-1 border border-white/10">
-            {platformObj?.iconSvg}
-            <span className="capitalize">{post.platform}</span>
-          </span>
-          <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[9px] font-medium">
-            <Loader2 className="w-2.5 h-2.5 animate-spin" />
-            <span>Memuat...</span>
-          </span>
-        </div>
-        <div className="space-y-2 my-auto px-1">
-          <div className="h-2.5 bg-zinc-800 rounded w-4/5"></div>
-          <div className="h-2.5 bg-zinc-800 rounded w-3/5"></div>
-        </div>
-        <div className="h-6 bg-zinc-800/80 rounded w-full"></div>
-      </div>
-    );
-  }
-
-  // Jika URL benar-benar kosong atau gagal permanen setelah auto-heal
-  if (!currentUrl || (hasError && autoHealAttempted.current)) {
-    return (
-      <div className="relative rounded-lg overflow-hidden bg-gradient-to-br from-zinc-800 via-zinc-900 to-zinc-950 aspect-[3/4] p-3.5 flex flex-col justify-between border border-zinc-800 group/thumb text-left">
+      <div 
+        onClick={() => onPreview?.(post, currentUrl)}
+        className="relative rounded-lg overflow-hidden bg-gradient-to-br from-zinc-800 via-zinc-900 to-zinc-950 aspect-[3/4] p-3.5 flex flex-col justify-between border border-zinc-800 group/thumb text-left cursor-pointer select-none"
+        title="Klik untuk menonton / pratinjau media di aplikasi"
+      >
         <div className="flex items-center justify-between gap-1">
           <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-white/10 text-zinc-300 backdrop-blur-xs flex items-center gap-1 border border-white/10">
             {platformObj?.iconSvg}
@@ -537,6 +485,7 @@ export default function SocialPostsPage() {
 
   // Cooldown timestamp ref untuk tombol Manual Sync
   const lastSyncTimeRef = useRef<number>(0);
+  const batchHealedRef = useRef<Set<string>>(new Set());
 
   // Client-Side Grid Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -665,26 +614,30 @@ export default function SocialPostsPage() {
           return Array.from(map.values());
         });
 
-        // Silent Background Batch Auto-Heal: Perbarui dan simpan gambar kedaluwarsa ke Cloudflare R2 secara otomatis
-        const expiredPosts = fetchedPosts.filter(
-          (p) => p.platform === 'instagram' && p.thumbnailUrl && isInstagramUrlExpired(p.thumbnailUrl)
-        );
-        if (expiredPosts.length > 0) {
-          const postIdsToHeal = expiredPosts.slice(0, 30).map((p) => p.id);
-          fetch('/api/composio/posts/refresh-thumbnails-batch', {
-            method: 'POST',
-            headers: getAuthHeaders(),
-            body: JSON.stringify({ postIds: postIdsToHeal }),
-          })
-            .then((r) => r.json())
-            .then((data) => {
-              if (data.success && data.updatedMap && Object.keys(data.updatedMap).length > 0) {
-                setPosts((prev) =>
-                  prev.map((p) => (data.updatedMap[p.id] ? { ...p, thumbnailUrl: data.updatedMap[p.id] } : p))
-                );
-              }
+        // Silent Background Batch Auto-Heal dengan Circuit Breaker (maksimal 1x per workspace)
+        const currentPrjId = currentProject?.id || 'default';
+        if (!batchHealedRef.current.has(currentPrjId)) {
+          const expiredPosts = fetchedPosts.filter(
+            (p) => p.platform === 'instagram' && p.thumbnailUrl && isInstagramUrlExpired(p.thumbnailUrl)
+          );
+          if (expiredPosts.length > 0) {
+            batchHealedRef.current.add(currentPrjId);
+            const postIdsToHeal = expiredPosts.slice(0, 30).map((p) => p.id);
+            fetch('/api/composio/posts/refresh-thumbnails-batch', {
+              method: 'POST',
+              headers: getAuthHeaders(),
+              body: JSON.stringify({ postIds: postIdsToHeal }),
             })
-            .catch(() => {});
+              .then((r) => r.json())
+              .then((data) => {
+                if (data.success && data.updatedMap && Object.keys(data.updatedMap).length > 0) {
+                  setPosts((prev) =>
+                    prev.map((p) => (data.updatedMap[p.id] ? { ...p, thumbnailUrl: data.updatedMap[p.id] } : p))
+                  );
+                }
+              })
+              .catch(() => {});
+          }
         }
       }
     } catch (err: any) {
