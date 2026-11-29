@@ -27,8 +27,8 @@
 * **Element Alias Manager**: Mengubah ID CSS teknis (`#btn-order-v1`) menjadi nama bisnis yang mudah dipahami (*"Tombol Checkout Utama"*).
 
 ### 3. Mesin Analitik Media Sosial & AI Intelligence (`/dashboard/social`)
-* **Multi-Platform OAuth**: Integrasi YouTube, TikTok, Instagram, Facebook, dan GitHub via Composio v3 Tool Router.
-* **Dukungan Multi-Akun**: Kelola banyak akun dalam satu platform dengan label kustom (misal `@asterramesin`, `@gflowps`, `Shorts Channel`).
+* **Multi-Platform OAuth**: Integrasi YouTube, TikTok, Instagram, dan Facebook via Composio v3 Tool Router.
+* **Dukungan Multi-Akun**: Kelola banyak akun dalam satu platform dengan label kustom (misal `@brandutama`, `@tokoonline`, `Shorts Channel`).
 * **Kartu Konten Vertikal 3:4**: Visualisasi postingan video modern (TikTok/Reels/Shorts) dengan thumbnail resolusi tinggi otomatis.
 * **Bilingual AI Sentiment Analysis (ID/EN)**: Klasifikasi sentimen komentar riil, matriks waktu unggahan emas (Golden Hours UTC+7), dan kartu rekomendasi taktis.
 * **Smart Link-in-Bio Generator**: Pelacak atribusi konversi dari bio media sosial langsung ke aksi klik website client.
@@ -43,7 +43,7 @@
 * **Dual-View UI**: Tampilan interaktif **Kanban Board** dan **Data Table** 5 kolom proporsional (`min-w-[880px]`).
 * **Siklus 7-Tahap Leads**: `NEW` ➔ `CONTACTED` ➔ `QUALIFIED` ➔ `PROPOSAL` ➔ `NEGOTIATION` ➔ `CONVERTED` ➔ `LOST`.
 * **Detail Drawer Interaktif**: Riwayat obrolan lengkap masuk/keluar, catatan sales, estimasi nilai deal (IDR), dan pengingat follow-up.
-* **Filter Transparan & Helper Strip**: Dropdown akun dengan indikator jumlah prospek riil (`Semua Akun (53)`, `@asterramesin (27)`, `@gflowps (25)`), serta chip helper strip 1-klik reset.
+* **Filter Transparan & Helper Strip**: Dropdown akun dengan indikator jumlah prospek riil (`Semua Akun (50)`, `@brandutama (25)`, `@tokoonline (25)`), serta chip helper strip 1-klik reset.
 * **Interactive KPI Cockpit**: 5 kartu KPI teratas dapat diklik untuk filter cepat (Total Prospek, Baru Hari Ini, Follow-up Hari Ini, Deal Closing, dan Tingkat Kualifikasi) lengkap dengan highlight ring reaktif.
 * **Sandwich Pagination**: Kontrol paginasi ganda (atas dan bawah tabel) dengan auto smooth-scroll `-85px`.
 * **Ekspor CSV CRM 13 Kolom**: Unduhan data prospek terstandarisasi untuk integrasi tim penjualan eksternal.
