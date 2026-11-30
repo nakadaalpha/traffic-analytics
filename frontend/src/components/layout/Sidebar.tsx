@@ -27,6 +27,7 @@ import {
   Plus,
   LogOut,
   User as UserIcon,
+  Users,
 } from 'lucide-react';
 
 export function Sidebar() {
@@ -132,6 +133,11 @@ export function Sidebar() {
       name: 'Manajemen & Integrasi',
       href: '/dashboard/projects',
       icon: Layers,
+    },
+    {
+      name: 'Anggota Tim & RBAC',
+      href: '/dashboard/team',
+      icon: Users,
     },
   ];
 

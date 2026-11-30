@@ -232,6 +232,7 @@ export default function RegisterPage() {
             <Input
               label="Nama Lengkap"
               type="text"
+              autoComplete="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Nama Lengkap Anda"
@@ -242,6 +243,7 @@ export default function RegisterPage() {
             <Input
               label="Alamat Email"
               type="email"
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@example.com"
@@ -252,6 +254,7 @@ export default function RegisterPage() {
             <Input
               label="Username (Alfanumerik)"
               type="text"
+              autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
               placeholder="yourname"
@@ -262,17 +265,9 @@ export default function RegisterPage() {
 
             <div>
               <Input
-                label={
-                  <span className="flex items-center justify-between w-full gap-2">
-                    <span>Kata Sandi</span>
-                    {capsLockActive && (
-                      <Badge variant="warning" size="sm" className="rounded px-1.5 py-0.5 text-[10px] animate-pulse">
-                        ⇪ Caps Lock Aktif
-                      </Badge>
-                    )}
-                  </span>
-                }
+                label="Kata Sandi"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 onKeyUp={handleKeyEvent}
@@ -284,7 +279,7 @@ export default function RegisterPage() {
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="text-zinc-400 hover:text-zinc-700 p-1 cursor-pointer"
+                    className="text-zinc-500 hover:text-zinc-800 p-1 cursor-pointer rounded-md"
                     title={showPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
                     aria-label={showPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
                   >
@@ -292,6 +287,14 @@ export default function RegisterPage() {
                   </button>
                 }
               />
+
+              {capsLockActive && (
+                <div className="mt-1.5 flex items-center">
+                  <Badge variant="warning" size="sm" className="rounded px-1.5 py-0.5 text-[10px] animate-pulse">
+                    ⇪ Caps Lock Aktif
+                  </Badge>
+                </div>
+              )}
 
               {/* Password strength meter */}
               {password && (
@@ -319,20 +322,20 @@ export default function RegisterPage() {
                       Syarat Keamanan Kata Sandi:
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-zinc-600">
-                      <div className={`flex items-center gap-1.5 ${passwordCriteria.minLength ? 'text-emerald-700 font-medium' : 'text-zinc-400'}`}>
-                        <Check className={`w-3 h-3 ${passwordCriteria.minLength ? 'text-emerald-600' : 'text-zinc-300'}`} />
+                      <div className={`flex items-center gap-1.5 ${passwordCriteria.minLength ? 'text-emerald-700 font-medium' : 'text-zinc-500'}`}>
+                        <Check className={`w-3 h-3 ${passwordCriteria.minLength ? 'text-emerald-600' : 'text-zinc-400'}`} />
                         <span>Min. 8 Karakter</span>
                       </div>
-                      <div className={`flex items-center gap-1.5 ${passwordCriteria.hasUpper && passwordCriteria.hasLower ? 'text-emerald-700 font-medium' : 'text-zinc-400'}`}>
-                        <Check className={`w-3 h-3 ${passwordCriteria.hasUpper && passwordCriteria.hasLower ? 'text-emerald-600' : 'text-zinc-300'}`} />
+                      <div className={`flex items-center gap-1.5 ${passwordCriteria.hasUpper && passwordCriteria.hasLower ? 'text-emerald-700 font-medium' : 'text-zinc-500'}`}>
+                        <Check className={`w-3 h-3 ${passwordCriteria.hasUpper && passwordCriteria.hasLower ? 'text-emerald-600' : 'text-zinc-400'}`} />
                         <span>Huruf Besar &amp; Kecil</span>
                       </div>
-                      <div className={`flex items-center gap-1.5 ${passwordCriteria.hasNumber ? 'text-emerald-700 font-medium' : 'text-zinc-400'}`}>
-                        <Check className={`w-3 h-3 ${passwordCriteria.hasNumber ? 'text-emerald-600' : 'text-zinc-300'}`} />
+                      <div className={`flex items-center gap-1.5 ${passwordCriteria.hasNumber ? 'text-emerald-700 font-medium' : 'text-zinc-500'}`}>
+                        <Check className={`w-3 h-3 ${passwordCriteria.hasNumber ? 'text-emerald-600' : 'text-zinc-400'}`} />
                         <span>Angka (0-9)</span>
                       </div>
-                      <div className={`flex items-center gap-1.5 ${passwordCriteria.hasSpecial ? 'text-emerald-700 font-medium' : 'text-zinc-400'}`}>
-                        <Check className={`w-3 h-3 ${passwordCriteria.hasSpecial ? 'text-emerald-600' : 'text-zinc-300'}`} />
+                      <div className={`flex items-center gap-1.5 ${passwordCriteria.hasSpecial ? 'text-emerald-700 font-medium' : 'text-zinc-500'}`}>
+                        <Check className={`w-3 h-3 ${passwordCriteria.hasSpecial ? 'text-emerald-600' : 'text-zinc-400'}`} />
                         <span>Simbol (@, #, $, %, dll)</span>
                       </div>
                     </div>
@@ -341,53 +344,52 @@ export default function RegisterPage() {
               )}
             </div>
 
-            <Input
-              label={
-                <span className="flex items-center justify-between w-full gap-2">
-                  <span>Konfirmasi Kata Sandi</span>
-                  {confirmPassword && (
-                    <span className={`text-[10px] font-medium flex items-center gap-1 ${isConfirmMatch ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {isConfirmMatch ? (
-                        <>
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                          <span>Kata sandi cocok</span>
-                        </>
-                      ) : (
-                        <>
-                          <AlertCircle className="w-3 h-3 text-rose-500" />
-                          <span>Kata sandi belum cocok</span>
-                        </>
-                      )}
-                    </span>
+            <div>
+              <Input
+                label="Konfirmasi Kata Sandi"
+                type={showConfirmPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                onKeyUp={handleKeyEvent}
+                onKeyDown={handleKeyEvent}
+                placeholder="Ketik ulang kata sandi..."
+                required
+                className={`text-xs ${
+                  confirmPassword
+                    ? isConfirmMatch
+                      ? 'border-emerald-300 focus:border-emerald-600 focus:ring-emerald-600/15'
+                      : 'border-rose-300 focus:border-rose-600 focus:ring-rose-600/15'
+                    : ''
+                }`}
+                rightElement={
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                    className="text-zinc-500 hover:text-zinc-800 p-1 cursor-pointer rounded-md"
+                    title={showConfirmPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
+                    aria-label={showConfirmPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
+                  >
+                    {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                }
+              />
+              {confirmPassword && (
+                <div className={`mt-1.5 text-[11px] font-medium flex items-center gap-1 ${isConfirmMatch ? 'text-emerald-600' : 'text-rose-600'}`}>
+                  {isConfirmMatch ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Kata sandi cocok</span>
+                    </>
+                  ) : (
+                    <>
+                      <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                      <span>Kata sandi belum cocok</span>
+                    </>
                   )}
-                </span>
-              }
-              type={showConfirmPassword ? 'text' : 'password'}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              onKeyUp={handleKeyEvent}
-              onKeyDown={handleKeyEvent}
-              placeholder="Ketik ulang kata sandi..."
-              required
-              className={`text-xs ${
-                confirmPassword
-                  ? isConfirmMatch
-                    ? 'border-emerald-300 focus:border-emerald-600 focus:ring-emerald-600/15'
-                    : 'border-rose-300 focus:border-rose-600 focus:ring-rose-600/15'
-                  : ''
-              }`}
-              rightElement={
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="text-zinc-400 hover:text-zinc-700 p-1 cursor-pointer"
-                  title={showConfirmPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
-                  aria-label={showConfirmPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
-                >
-                  {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              }
-            />
+                </div>
+              )}
+            </div>
 
             <Button
               type="submit"

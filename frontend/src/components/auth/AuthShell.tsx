@@ -26,12 +26,26 @@ export function AuthShell({ title, subtitle, children }: AuthShellProps) {
             </span>
           </Link>
           <h1 className="text-xl font-bold text-zinc-900 tracking-tight">{title}</h1>
-          <p className="text-xs text-zinc-500">{subtitle}</p>
+          <p className="text-xs text-zinc-600 leading-relaxed">{subtitle}</p>
         </div>
 
         <Card padding="lg" className="space-y-5">
           {children}
         </Card>
+
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-zinc-500">
+          <Link href="/" className="hover:text-zinc-900 transition-colors font-medium">
+            &larr; Kembali ke Beranda
+          </Link>
+          <span aria-hidden="true">&bull;</span>
+          <Link href="/privacy" className="hover:text-zinc-900 transition-colors">
+            Kebijakan Privasi
+          </Link>
+          <span aria-hidden="true">&bull;</span>
+          <Link href="/terms" className="hover:text-zinc-900 transition-colors">
+            Syarat &amp; Ketentuan
+          </Link>
+        </div>
       </div>
     </div>
   );

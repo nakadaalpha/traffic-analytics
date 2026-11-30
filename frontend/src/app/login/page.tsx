@@ -151,6 +151,7 @@ export default function LoginPage() {
         <Input
           label="Email atau Username"
           type="text"
+          autoComplete="username"
           value={identifier}
           onChange={(e) => setIdentifier(e.target.value)}
           placeholder="name@example.com atau username"
@@ -160,25 +161,9 @@ export default function LoginPage() {
         />
 
         <Input
-          label={
-            <span className="flex items-center justify-between w-full gap-2">
-              <span>Kata Sandi</span>
-              <span className="flex items-center gap-2">
-                {capsLockActive && (
-                  <Badge variant="warning" size="sm" className="rounded px-1.5 py-0.5 text-[10px] animate-pulse">
-                    ⇪ Caps Lock Aktif
-                  </Badge>
-                )}
-                <Link
-                  href="/forgot-password"
-                  className="text-[11px] text-zinc-500 hover:text-zinc-900 transition-colors font-medium"
-                >
-                  Lupa kata sandi?
-                </Link>
-              </span>
-            </span>
-          }
+          label="Kata Sandi"
           type={showPassword ? 'text' : 'password'}
+          autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           onKeyUp={handleKeyEvent}
@@ -191,7 +176,7 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="text-zinc-400 hover:text-zinc-700 p-1 cursor-pointer"
+              className="text-zinc-500 hover:text-zinc-800 p-1 cursor-pointer rounded-md"
               title={showPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
               aria-label={showPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
             >
@@ -200,7 +185,15 @@ export default function LoginPage() {
           }
         />
 
-        <div className="flex items-center justify-between text-xs pt-1">
+        {capsLockActive && (
+          <div className="flex items-center">
+            <Badge variant="warning" size="sm" className="rounded px-1.5 py-0.5 text-[10px] animate-pulse">
+              ⇪ Caps Lock Aktif
+            </Badge>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
           <label className="flex items-center gap-2 text-zinc-600 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -210,6 +203,12 @@ export default function LoginPage() {
             />
             <span>Ingat saya di perangkat ini</span>
           </label>
+          <Link
+            href="/forgot-password"
+            className="text-xs text-zinc-600 hover:text-zinc-900 hover:underline transition-colors font-medium shrink-0"
+          >
+            Lupa kata sandi?
+          </Link>
         </div>
 
         <Button

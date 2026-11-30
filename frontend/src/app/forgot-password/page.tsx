@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { AuthShell } from '@/components/auth/AuthShell';
-import { Badge, Button, Input } from '@/components/ui';
+import { Badge, Button, Input, SegmentedControl } from '@/components/ui';
 import {
   AlertCircle,
   ArrowRight,
@@ -129,42 +129,19 @@ export default function ForgotPasswordPage() {
       subtitle="Pulihkan akses akun Anda melalui tautan email atau Kode Pemulihan Darurat"
     >
       {!submitted && !codeSuccess && (
-        <div role="tablist" aria-label="Metode pemulihan akun" className="grid grid-cols-2 p-1 rounded-xl bg-zinc-100 border border-zinc-200 text-xs font-medium">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'email'}
-            onClick={() => {
-              setMode('email');
-              setError(null);
-            }}
-            className={`py-2 px-3 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-              mode === 'email'
-                ? 'bg-white text-zinc-900 shadow-card font-semibold'
-                : 'text-zinc-500 hover:text-zinc-800'
-            }`}
-          >
-            <Mail className="w-3.5 h-3.5" />
-            <span>Via Email</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'code'}
-            onClick={() => {
-              setMode('code');
-              setError(null);
-            }}
-            className={`py-2 px-3 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-              mode === 'code'
-                ? 'bg-white text-zinc-900 shadow-card font-semibold'
-                : 'text-zinc-500 hover:text-zinc-800'
-            }`}
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>Kode Darurat</span>
-          </button>
-        </div>
+        <SegmentedControl
+          ariaLabel="Metode pemulihan akun"
+          className="w-full grid grid-cols-2"
+          value={mode}
+          onChange={(val) => {
+            setMode(val as 'email' | 'code');
+            setError(null);
+          }}
+          items={[
+            { id: 'email', label: 'Via Email', icon: <Mail className="w-3.5 h-3.5" /> },
+            { id: 'code', label: 'Kode Darurat', icon: <KeyRound className="w-3.5 h-3.5" /> },
+          ]}
+        />
       )}
 
       {error && (

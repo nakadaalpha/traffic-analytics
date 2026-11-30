@@ -68,6 +68,7 @@ import {
   Input,
   Modal,
   PageHeader,
+  SegmentedControl,
   useToast,
 } from '@/components/ui';
 
@@ -391,7 +392,7 @@ const SUPPORTED_PLATFORMS: PlatformDefinition[] = [
 ];
 
 export default function SocialMediaPage() {
-  const { currentProject, userRole } = useProject();
+  const { currentProject, userRole, loading: projectLoading } = useProject();
   const { user } = useAuth();
   const isViewer = userRole === 'viewer';
 
@@ -415,6 +416,8 @@ export default function SocialMediaPage() {
   const [savingLabel, setSavingLabel] = useState(false);
   const [connectModalPlatform, setConnectModalPlatform] = useState<PlatformDefinition | null>(null);
   const [connectAccountLabel, setConnectAccountLabel] = useState<string>('Akun Utama');
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [authFallbackUrl, setAuthFallbackUrl] = useState<string | null>(null);
 
   // State Metrik Analitik Real-Time & Grafik
   const [metricsData, setMetricsData] = useState<SocialMetricsData | null>(null);
@@ -780,13 +783,33 @@ export default function SocialMediaPage() {
     setSelectedConnectionId(null);
   }, [currentProject?.id]);
 
-  // 1. Inisialisasi dasar saat workspace/proyek dimuat atau berganti
+  // 1. Inisialisasi dasar saat workspace/proyek selesai dimuat atau berganti
   useEffect(() => {
+    if (projectLoading) return;
     fetchConnections();
     fetchMetrics();
     fetchAttribution();
     fetchCampaignLinks();
-  }, [fetchConnections, fetchMetrics, fetchAttribution, fetchCampaignLinks]);
+  }, [projectLoading, fetchConnections, fetchMetrics, fetchAttribution, fetchCampaignLinks]);
+
+  // 1b. Auto-reconcile saat user kembali ke tab ini setelah menyelesaikan OAuth di tab baru
+  useEffect(() => {
+    const hasPending = connections.some((c) => c.status !== 'ACTIVE');
+    if (!hasPending) return;
+
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        fetchConnections();
+      }
+    };
+
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+    };
+  }, [connections, fetchConnections]);
 
   // 2. Muat analisis intelijensi AI secara terisolasi saat filter berubah
   useEffect(() => {
@@ -799,7 +822,8 @@ export default function SocialMediaPage() {
 
     const params = new URLSearchParams(window.location.search);
     const statusParam = params.get('status');
-    const connectedAccountId = params.get('connected_account_id');
+    const connectedAccountId =
+      params.get('connected_account_id') || params.get('connectedAccountId');
 
     if (statusParam === 'success' || connectedAccountId) {
       const handleOAuthReturn = async () => {
@@ -883,6 +907,8 @@ export default function SocialMediaPage() {
   // Handler: Mulai alur otorisasi OAuth via Composio v3 dengan label dan projectId
   const handleConnect = async (platformId: string, customLabel?: string) => {
     setConnectingPlatform(platformId);
+    setConnectError(null);
+    setAuthFallbackUrl(null);
     setNotification(null);
 
     const labelToUse = customLabel || connectAccountLabel || 'Akun Utama';
@@ -923,25 +949,25 @@ export default function SocialMediaPage() {
       }
 
       if (json.data && json.data.redirectUrl) {
-        setNotification({
-          type: 'success',
-          message: `Menghubungkan ke ${platformId.toUpperCase()} ("${labelToUse}")... Jika popup terblokir, izinkan pembukaan jendela baru.`,
-        });
-        
-        // Buka URL otorisasi di tab baru untuk otorisasi aman
-        window.open(json.data.redirectUrl, '_blank');
-        setConnectModalPlatform(null);
-        
+        const popup = window.open(json.data.redirectUrl, '_blank', 'noopener,noreferrer');
+
+        if (!popup) {
+          setAuthFallbackUrl(json.data.redirectUrl);
+          toast.info(`Browser memblokir jendela baru. Klik tombol "Buka Halaman Otorisasi" di modal untuk melanjutkan.`);
+        } else {
+          toast.success(`Membuka halaman otorisasi ${platformId.toUpperCase()} ("${labelToUse}")...`);
+          setConnectModalPlatform(null);
+        }
+
         // Refresh daftar koneksi secara bertahap
         setTimeout(() => fetchConnections(), 2000);
       } else {
         throw new Error('URL otorisasi tidak diterima dari server');
       }
     } catch (err: any) {
-      setNotification({
-        type: 'error',
-        message: err.message || 'Terjadi kesalahan saat menghubungkan akun.',
-      });
+      const errMsg = err.message || 'Terjadi kesalahan saat menghubungkan akun.';
+      setConnectError(errMsg);
+      toast.error(errMsg);
     } finally {
       setConnectingPlatform(null);
     }
@@ -1212,6 +1238,15 @@ export default function SocialMediaPage() {
             </div>
 
             <Link
+              href="/dashboard/settings?tab=connections"
+              className="h-9 px-3 text-xs bg-white border border-zinc-200 hover:bg-zinc-50 hover:border-zinc-300 text-zinc-700 font-medium rounded-xl transition-all flex items-center gap-1.5 shadow-card"
+              title="Kelola koneksi akun media sosial di Pengaturan Akun"
+            >
+              <Share2 className="w-3.5 h-3.5 text-zinc-600" />
+              <span>Kelola Koneksi</span>
+            </Link>
+
+            <Link
               href="/dashboard/leads"
               className="h-9 px-3 text-xs bg-white border border-zinc-200 hover:bg-zinc-50 hover:border-zinc-300 text-zinc-700 font-medium rounded-xl transition-all flex items-center gap-1.5 shadow-card"
               title="Buka Inbox Leads & Pesan Masuk (WhatsApp, IG DM, Messenger, Gmail)"
@@ -1243,21 +1278,21 @@ export default function SocialMediaPage() {
             Rentang Waktu Kustom:
           </span>
           <div className="flex items-center gap-1.5">
-            <label className="text-zinc-500 text-[11px]">Dari:</label>
+            <label className="text-zinc-600 text-[11px] font-medium">Dari:</label>
             <input
               type="date"
               value={customStartDate}
               onChange={(e) => setCustomStartDate(e.target.value)}
-              className="px-2.5 py-1 text-xs bg-white border border-zinc-200 rounded-md focus:outline-none focus:ring-1 focus:ring-zinc-900"
+              className="h-9 px-3 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
             />
           </div>
           <div className="flex items-center gap-1.5">
-            <label className="text-zinc-500 text-[11px]">Sampai:</label>
+            <label className="text-zinc-600 text-[11px] font-medium">Sampai:</label>
             <input
               type="date"
               value={customEndDate}
               onChange={(e) => setCustomEndDate(e.target.value)}
-              className="px-2.5 py-1 text-xs bg-white border border-zinc-200 rounded-md focus:outline-none focus:ring-1 focus:ring-zinc-900"
+              className="h-9 px-3 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
             />
           </div>
           <button
@@ -1267,7 +1302,7 @@ export default function SocialMediaPage() {
               fetchInsights();
               fetchAttribution();
             }}
-            className="px-3 py-1 bg-zinc-900 hover:bg-zinc-800 text-white font-medium rounded-md text-xs transition-colors cursor-pointer"
+            className="h-9 px-3.5 bg-zinc-900 hover:bg-zinc-800 text-white font-medium rounded-xl text-xs transition-colors cursor-pointer shadow-card"
           >
             Terapkan Filter
           </button>
@@ -1317,17 +1352,13 @@ export default function SocialMediaPage() {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              const el = document.getElementById('platforms-integration-section');
-              if (el) el.scrollIntoView({ behavior: 'smooth' });
-            }}
-            className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shrink-0 transition-all shadow-card cursor-pointer flex items-center gap-1.5"
+          <Link
+            href="/dashboard/settings?tab=connections"
+            className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shrink-0 transition-all shadow-card cursor-pointer inline-flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Hubungkan Akun Baru</span>
-          </button>
+          </Link>
         </div>
       )}
 
@@ -1339,7 +1370,7 @@ export default function SocialMediaPage() {
             <span className="text-xs font-medium">Total {followerLabel}</span>
             <Users className="w-4 h-4 text-zinc-400" />
           </div>
-          <div className="text-2xl font-black text-zinc-900 tracking-tight font-mono">
+          <div className="text-2xl font-black text-zinc-900 tracking-tight font-mono tabular-nums">
             {metricsLoading && !metricsData?.summary
               ? '...'
               : Number(metricsData?.summary?.subscribers || 0).toLocaleString('id-ID')}
@@ -1356,7 +1387,7 @@ export default function SocialMediaPage() {
             <span className="text-xs font-medium">Total Penayangan (Views)</span>
             <Eye className="w-4 h-4 text-zinc-400" />
           </div>
-          <div className="text-2xl font-black text-zinc-900 tracking-tight font-mono">
+          <div className="text-2xl font-black text-zinc-900 tracking-tight font-mono tabular-nums">
             {metricsLoading && !metricsData?.summary
               ? '...'
               : Number(metricsData?.summary?.views || 0).toLocaleString('id-ID')}
@@ -1372,7 +1403,7 @@ export default function SocialMediaPage() {
             <span className="text-xs font-medium">Total {contentLabel} Terbit</span>
             <PlaySquare className="w-4 h-4 text-zinc-400" />
           </div>
-          <div className="text-2xl font-black text-zinc-900 tracking-tight font-mono">
+          <div className="text-2xl font-black text-zinc-900 tracking-tight font-mono tabular-nums">
             {metricsLoading && !metricsData?.summary
               ? '...'
               : Number(metricsData?.summary?.videos || 0).toLocaleString('id-ID')}
@@ -1423,30 +1454,15 @@ export default function SocialMediaPage() {
 
           <div className="flex items-center gap-2 self-start sm:self-auto">
             {/* Metric Switcher Segmented Control */}
-            <div className="flex items-center bg-white border border-zinc-200 rounded-lg p-0.5 shadow-card text-xs">
-              <button
-                type="button"
-                onClick={() => setChartMetric('subscribers')}
-                className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  chartMetric === 'subscribers'
-                    ? 'bg-zinc-900 text-white shadow-card font-semibold'
-                    : 'text-zinc-600 hover:text-zinc-900'
-                }`}
-              >
-                <span>{followerLabel}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setChartMetric('views')}
-                className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  chartMetric === 'views'
-                    ? 'bg-zinc-900 text-white shadow-card font-semibold'
-                    : 'text-zinc-600 hover:text-zinc-900'
-                }`}
-              >
-                <span>Total Views</span>
-              </button>
-            </div>
+            <SegmentedControl
+              ariaLabel="Pilih metrik grafik pertumbuhan"
+              value={chartMetric}
+              onChange={(val) => setChartMetric(val as 'subscribers' | 'views')}
+              items={[
+                { id: 'subscribers', label: followerLabel },
+                { id: 'views', label: 'Total Views' },
+              ]}
+            />
           </div>
         </div>
 
@@ -1490,7 +1506,7 @@ export default function SocialMediaPage() {
               type="button"
               onClick={handleRefreshInsights}
               disabled={insightsRefreshing || insightsLoading}
-              className="px-3.5 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-card active:scale-[0.98] disabled:opacity-50"
+              className="h-9 px-3.5 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-card active:scale-[0.98] disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-zinc-500 ${insightsRefreshing ? 'animate-spin' : ''}`} />
               <span>{insightsRefreshing ? 'Menganalisis...' : 'Perbarui Analisis AI'}</span>
@@ -1510,7 +1526,7 @@ export default function SocialMediaPage() {
                 </div>
               </div>
               <div className="flex items-baseline gap-2">
-                <span className="text-2xl font-bold font-mono text-zinc-900">
+                <span className="text-2xl font-bold font-mono tabular-nums text-zinc-900">
                   {insightsData?.sentiment ? `${insightsData.sentiment.overallScore}%` : '-'}
                 </span>
                 <span className="text-xs font-semibold text-emerald-600">
@@ -1527,8 +1543,8 @@ export default function SocialMediaPage() {
                   />
                   <div
                     className="bg-zinc-300 h-full transition-all duration-500"
-                    style={{ width: `${insightsData?.sentiment?.neutralPct || 100}%` }}
-                    title={`Netral: ${insightsData?.sentiment?.neutralPct || 100}%`}
+                    style={{ width: `${insightsData?.sentiment?.neutralPct || 0}%` }}
+                    title={`Netral: ${insightsData?.sentiment?.neutralPct || 0}%`}
                   />
                   <div
                     className="bg-rose-500 h-full transition-all duration-500"
@@ -1553,11 +1569,18 @@ export default function SocialMediaPage() {
                 </div>
               </div>
               <div className="text-lg font-bold text-zinc-900 truncate">
-                {insightsData?.timing?.bestDays?.slice(0, 2).join(' & ') || 'Jumat & Sabtu'}
+                {insightsData?.timing?.bestDays && insightsData.timing.bestDays.length > 0
+                  ? insightsData.timing.bestDays.slice(0, 2).join(' & ')
+                  : 'Belum Tersedia'}
               </div>
               <p className="text-[11px] text-zinc-600 flex items-center gap-1 font-medium">
                 <Clock className="w-3 h-3 text-amber-500 shrink-0" />
-                <span>Puncak interaksi: {insightsData?.timing?.bestTimeSlots?.[0] || '18:00 - 21:00 WIB'}</span>
+                <span>
+                  Puncak interaksi:{' '}
+                  {insightsData?.timing?.bestTimeSlots && insightsData.timing.bestTimeSlots.length > 0
+                    ? insightsData.timing.bestTimeSlots[0]
+                    : 'Menunggu data konten'}
+                </span>
               </p>
               <p className="text-[10px] text-zinc-400">
                 Berdasarkan riwayat engagement tertinggi
@@ -1616,8 +1639,10 @@ export default function SocialMediaPage() {
                       </span>
                     ))
                   ) : (
-                    <span className="text-xs text-zinc-400 italic">
-                      {insightsData?.summary?.totalComments === 0 ? 'Belum ada komentar publik untuk dianalisis.' : 'Apresiasi audiens bernuansa positif merata.'}
+                    <span className="text-xs text-zinc-500 italic">
+                      {!insightsData?.summary?.totalComments
+                        ? 'Belum ada komentar publik untuk dianalisis.'
+                        : 'Apresiasi audiens bernuansa positif merata.'}
                     </span>
                   )}
                 </div>
@@ -1746,9 +1771,13 @@ export default function SocialMediaPage() {
                   </div>
                 );
               })
-            ) : (
-              <div className="col-span-2 py-6 text-center text-xs text-zinc-400">
+            ) : insightsLoading ? (
+              <div className="col-span-2 py-6 text-center text-xs text-zinc-500">
                 Memuat rekomendasi cerdas dari data akun Anda...
+              </div>
+            ) : (
+              <div className="col-span-2 py-6 px-4 text-center rounded-xl bg-white border border-dashed border-zinc-200 text-xs text-zinc-500">
+                Belum ada rekomendasi taktis. Hubungkan akun media sosial dan sinkronkan konten terlebih dahulu agar analisis AI dapat diproses.
               </div>
             )}
           </div>
@@ -1801,7 +1830,7 @@ export default function SocialMediaPage() {
                   <MousePointerClick className="w-3.5 h-3.5" />
                 </div>
               </div>
-              <div className="text-2xl font-bold font-mono text-zinc-900">
+              <div className="text-2xl font-bold font-mono tabular-nums text-zinc-900">
                 {attributionData?.summary.totalSocialClicks || 0}
               </div>
               <p className="text-[11px] text-zinc-400">
@@ -1849,7 +1878,7 @@ export default function SocialMediaPage() {
                   <TrendingUp className="w-3.5 h-3.5" />
                 </div>
               </div>
-              <div className="text-2xl font-bold font-mono text-emerald-600">
+              <div className="text-2xl font-bold font-mono tabular-nums text-emerald-600">
                 {attributionData?.summary.socialContributionRate || '0.0%'}
               </div>
               <p className="text-[11px] text-zinc-400">
@@ -2069,336 +2098,6 @@ export default function SocialMediaPage() {
         </div>
       </div>
 
-      {/* Platform Media Sosial Tersedia */}
-      <div id="platforms-integration-section" className="bg-white border border-zinc-200 rounded-xl shadow-card overflow-hidden scroll-mt-24">
-        <div className="p-5 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-4 bg-white">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-zinc-800" />
-              <h2 className="text-base font-bold text-zinc-900">
-                Platform Media Sosial Tersedia
-              </h2>
-            </div>
-            <p className="text-xs text-zinc-500">
-              Hubungkan channel atau akun media sosial Anda untuk memulai sinkronisasi metrik dan konten secara otomatis.
-            </p>
-          </div>
-          <span className="text-xs text-zinc-400 font-medium">
-            Integrasi Resmi API Media Sosial
-          </span>
-        </div>
-
-        <div className="p-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {SUPPORTED_PLATFORMS.map((platform) => {
-              const platformConns = connections.filter(
-                (c) => c.platform.toLowerCase() === platform.id.toLowerCase() && c.status === 'ACTIVE'
-              );
-              const hasActiveConn = platformConns.length > 0;
-              const hasInitiatedConn = connections.some(
-                (c) => c.platform.toLowerCase() === platform.id.toLowerCase() && c.status === 'INITIATED'
-              );
-              const isConnecting = connectingPlatform === platform.id;
-
-              return (
-                <div
-                  key={platform.id}
-                  className={`bg-white border rounded-xl p-5 flex flex-col justify-between transition-all shadow-card ${platform.borderColor}`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <div className="w-10 h-10 rounded-lg bg-zinc-50 border border-zinc-100 flex items-center justify-center shadow-card">
-                        {platform.iconSvg}
-                      </div>
-
-                      {platform.isComingSoon ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                          Segera Hadir
-                        </span>
-                      ) : hasActiveConn ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                          {platformConns.length} Terhubung
-                        </span>
-                      ) : hasInitiatedConn ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-amber-500" />
-                          Menunggu Otorisasi
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-100 text-zinc-600">
-                          Belum Terhubung
-                        </span>
-                      )}
-                    </div>
-
-                    <h3 className="font-bold text-sm text-zinc-900 flex items-center gap-1.5">
-                      {platform.name}
-                    </h3>
-                    <span className="text-[11px] text-zinc-400 font-medium block mb-2">
-                      {platform.category}
-                    </span>
-
-                    <p className="text-xs text-zinc-500 leading-relaxed mb-4">
-                      {platform.description}
-                    </p>
-
-                    <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-100 text-[11px] text-zinc-600 mb-4 flex items-center justify-between">
-                      <span className="text-zinc-400">Metrik Utama:</span>
-                      <span className="font-semibold text-zinc-800">{platform.primaryMetric}</span>
-                    </div>
-                  </div>
-
-                  <div>
-                    {platform.isComingSoon ? (
-                      <button
-                        type="button"
-                        disabled
-                        className="w-full py-2 px-3 rounded-lg bg-zinc-100 text-zinc-400 text-xs font-semibold cursor-not-allowed border border-zinc-200 flex items-center justify-center gap-1.5"
-                      >
-                        <Clock className="w-3.5 h-3.5 text-zinc-400" />
-                        <span>Segera Hadir</span>
-                      </button>
-                    ) : isViewer ? (
-                      <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-200 text-center text-xs text-zinc-500 flex items-center justify-center gap-1.5">
-                        <Lock className="w-3.5 h-3.5 text-zinc-400" />
-                        <span>Akses Viewer (Hanya Baca)</span>
-                      </div>
-                    ) : hasActiveConn ? (
-                      <div className="space-y-2">
-                        {/* List Akun Terhubung Singkat */}
-                        <div className="space-y-1.5 max-h-24 overflow-y-auto pr-1">
-                          {platformConns.map((c) => (
-                            <div
-                              key={c.id}
-                              className="flex items-center justify-between text-xs py-1.5 px-2 rounded-lg bg-zinc-50 border border-zinc-200/80"
-                            >
-                              <div className="min-w-0 pr-1">
-                                <div className="font-semibold text-zinc-900 truncate text-[11px] flex items-center gap-1.5">
-                                  <span>{c.account_handle || 'Akun'}</span>
-                                  <span className="text-[10px] font-medium text-zinc-600 bg-white px-1.5 py-0.5 rounded border border-zinc-200 shrink-0">
-                                    {c.account_label || 'Utama'}
-                                  </span>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleDisconnect(c.id)}
-                                disabled={disconnectingId === c.id}
-                                className="text-red-500 hover:text-red-700 p-1 cursor-pointer disabled:opacity-50 shrink-0"
-                                title="Putuskan akun ini"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-
-                        {/* Tombol Hubungkan Akun Tambahan (Multi-Account) */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConnectAccountLabel(`Akun ${platform.name} #${platformConns.length + 1}`);
-                            setConnectModalPlatform(platform);
-                          }}
-                          disabled={isConnecting}
-                          className="w-full py-2 px-3 rounded-lg border border-dashed border-zinc-300 hover:border-zinc-400 bg-zinc-50/50 hover:bg-zinc-100 text-zinc-800 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>+ Tambah Akun {platform.name} Lain</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setConnectAccountLabel('Akun Utama');
-                          setConnectModalPlatform(platform);
-                        }}
-                        disabled={isConnecting}
-                        className={`w-full py-2 px-3 rounded-lg text-white text-xs font-semibold transition-all shadow-card flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 active:scale-[0.98] ${
-                          platform.id === 'youtube'
-                            ? 'bg-red-600 hover:bg-red-700'
-                            : platform.id === 'facebook'
-                            ? 'bg-[#1877F2] hover:bg-blue-700'
-                            : platform.id === 'instagram'
-                            ? 'bg-pink-600 hover:bg-pink-700'
-                            : platform.id === 'tiktok'
-                            ? 'bg-black hover:bg-zinc-800'
-                            : 'bg-slate-800 hover:bg-slate-900'
-                        }`}
-                      >
-                        {isConnecting ? (
-                          <RotateCw className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <ArrowUpRight className="w-3.5 h-3.5" />
-                        )}
-                        <span>{isConnecting ? 'Menghubungkan...' : `Hubungkan ${platform.name}`}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Tabel Status Akun Terhubung */}
-      <div className="bg-white border border-zinc-200 rounded-xl shadow-card overflow-hidden">
-        <div className="p-5 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-4 bg-white">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <h2 className="text-base font-bold text-zinc-900">
-                Daftar Akun Terhubung
-              </h2>
-            </div>
-            <p className="text-xs text-zinc-500">
-              Semua channel dan akun media sosial yang aktif dan terisolasi pada workspace <strong>{currentProject?.name}</strong>.
-            </p>
-          </div>
-          <span className="text-xs font-medium text-zinc-500">
-            Total Terhubung: <strong className="text-zinc-900">{connections.length} Akun</strong>
-          </span>
-        </div>
-
-        {loading ? (
-          <div className="p-12 text-center text-xs text-zinc-400 flex flex-col items-center gap-2">
-            <RotateCw className="w-5 h-5 animate-spin text-zinc-400" />
-            <span>Memuat data akun media sosial...</span>
-          </div>
-        ) : connections.length === 0 ? (
-          <div className="p-12 text-center text-xs text-zinc-400">
-            Belum ada akun media sosial yang terhubung pada workspace ini. Klik salah satu tombol platform di atas untuk menghubungkan akun.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50/50 text-zinc-500 font-semibold">
-                  <th className="py-3 px-6">Platform</th>
-                  <th className="py-3 px-6">Label / Brand</th>
-                  <th className="py-3 px-6">Akun / Pengguna</th>
-                  <th className="py-3 px-6">Status</th>
-                  <th className="py-3 px-6">Sinkronisasi Terakhir</th>
-                  <th className="py-3 px-6">Waktu Terdaftar</th>
-                  <th className="py-3 px-6 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100 text-zinc-700">
-                {connections.map((conn) => (
-                  <tr key={conn.id} className="hover:bg-zinc-50/60 transition-colors">
-                    <td className="py-3.5 px-6 font-semibold uppercase tracking-wider text-[11px] text-zinc-900">
-                      {conn.platform}
-                    </td>
-                    <td className="py-3.5 px-6">
-                      {editingConnId === conn.id ? (
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            value={editingLabelValue}
-                            onChange={(e) => setEditingLabelValue(e.target.value)}
-                            className="w-32 px-2 py-1 text-xs border border-zinc-300 rounded focus:border-zinc-900 focus:outline-none bg-white"
-                            placeholder="Label akun"
-                            autoFocus
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateLabel(conn.id)}
-                            disabled={savingLabel}
-                            className="p-1 rounded bg-zinc-900 text-white hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
-                            title="Simpan label"
-                          >
-                            <Check className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingConnId(null)}
-                            disabled={savingLabel}
-                            className="p-1 rounded bg-zinc-100 text-zinc-600 hover:bg-zinc-200 cursor-pointer"
-                            title="Batal"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-1.5 group">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-zinc-100 border border-zinc-200 text-zinc-800">
-                            <Tag className="w-2.5 h-2.5 text-zinc-400" />
-                            {conn.account_label || 'Akun Utama'}
-                          </span>
-                          {!isViewer && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingConnId(conn.id);
-                                setEditingLabelValue(conn.account_label || 'Akun Utama');
-                              }}
-                              className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-zinc-700 transition-opacity cursor-pointer"
-                              title="Ubah label akun"
-                            >
-                              <Pencil className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-6 font-medium text-xs text-zinc-900">
-                      {conn.account_handle ? (
-                        <span className="font-semibold text-zinc-800">{conn.account_handle}</span>
-                      ) : (
-                        <span className="text-zinc-400 italic">Akun Terhubung</span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-6">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                          conn.status === 'ACTIVE'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-amber-50 text-amber-700 border-amber-200'
-                        }`}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full ${conn.status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                        {conn.status}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-6 text-zinc-500">
-                      {conn.last_synced_at ? (
-                        <div className="flex items-center gap-1.5 text-zinc-600">
-                          <Clock className="w-3 h-3 text-zinc-400" />
-                          <span>{formatLocalDateTime(conn.last_synced_at)}</span>
-                        </div>
-                      ) : (
-                        <span className="text-zinc-400 italic">Belum disinkron</span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-6 text-zinc-400">
-                      {formatLocalDate(conn.created_at)}
-                    </td>
-                    <td className="py-3.5 px-6 text-right">
-                      {isViewer ? (
-                        <span className="text-zinc-400 text-[11px] italic">Hanya Baca</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleDisconnect(conn.id)}
-                          disabled={disconnectingId === conn.id}
-                          className="text-red-600 hover:text-red-700 font-semibold text-xs hover:underline cursor-pointer disabled:opacity-50"
-                        >
-                          {disconnectingId === conn.id ? 'Memproses...' : 'Hapus'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* ============================================================= */}
       {/* MODAL: Generator Tautan Pelacak Link-in-Bio */}
 
       {/* ============================================================= */}
@@ -2529,91 +2228,6 @@ export default function SocialMediaPage() {
         </form>
       </Modal>
 
-      {/* ============================================================= */}
-      {/* MODAL: Hubungkan Akun Baru / Multi-Account dengan Label */}
-      {/* ============================================================= */}
-      <Modal
-        isOpen={Boolean(mounted && connectModalPlatform)}
-        onClose={() => {
-          if (!connectingPlatform) setConnectModalPlatform(null);
-        }}
-        closeOnBackdrop={!connectingPlatform}
-        closeOnEsc={!connectingPlatform}
-        hideCloseButton={Boolean(connectingPlatform)}
-        size="md"
-        title={
-          connectModalPlatform ? (
-            <span className="flex items-center gap-3">
-              <span className="w-9 h-9 rounded-lg bg-white border border-zinc-200 flex items-center justify-center shadow-card shrink-0">
-                {connectModalPlatform.iconSvg}
-              </span>
-              <span>Hubungkan Akun {connectModalPlatform.name}</span>
-            </span>
-          ) : undefined
-        }
-        description={
-          <>
-            Workspace: <strong className="text-zinc-800">{currentProject?.name || 'Default Project'}</strong>
-          </>
-        }
-        footer={
-          connectModalPlatform ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={Boolean(connectingPlatform)}
-                onClick={() => setConnectModalPlatform(null)}
-              >
-                Batal
-              </Button>
-              <Button
-                type="submit"
-                form="connect-social-form"
-                size="sm"
-                isLoading={connectingPlatform === connectModalPlatform.id}
-                loadingText="Membuka Otorisasi..."
-                leftIcon={<ExternalLink className="w-3.5 h-3.5" />}
-              >
-                Lanjutkan ke {connectModalPlatform.name}
-              </Button>
-            </>
-          ) : undefined
-        }
-      >
-        {connectModalPlatform && (
-          <form
-            id="connect-social-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleConnect(connectModalPlatform.id, connectAccountLabel);
-            }}
-            className="space-y-4 text-xs"
-          >
-            <Input
-              label="Label Akun / Identitas Brand"
-              type="text"
-              value={connectAccountLabel}
-              onChange={(e) => setConnectAccountLabel(e.target.value)}
-              placeholder="Contoh: Akun Utama, Channel Shorts, Toko Online..."
-              hint={`Gunakan label ini untuk membedakan channel atau akun jika Anda mengelola beberapa akun ${connectModalPlatform.name} dalam satu brand/agensi.`}
-              className="text-xs h-9"
-              required
-            />
-
-            <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-600 space-y-1">
-              <div className="font-semibold text-zinc-900 flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                Otorisasi Terisolasi
-              </div>
-              <p className="text-[11px] text-zinc-500 leading-relaxed">
-                Koneksi ini akan dihubungkan secara eksklusif ke workspace <strong>{currentProject?.name}</strong>. Anda dapat memutuskan akun ini kapan saja.
-              </p>
-            </div>
-          </form>
-        )}
-      </Modal>
-
       {/* Confirm Dialog: Hapus Tautan Pelacak */}
       <ConfirmDialog
         isOpen={Boolean(pendingDeleteLinkId)}
@@ -2624,18 +2238,6 @@ export default function SocialMediaPage() {
         title="Hapus Tautan Pelacak Kampanye?"
         description="Tautan pelacak yang dihapus tidak lagi mencatat klik kampanye baru ke laporan Link-in-Bio."
         confirmLabel="Ya, Hapus Tautan"
-      />
-
-      {/* Confirm Dialog: Putuskan Koneksi Akun Media Sosial */}
-      <ConfirmDialog
-        isOpen={Boolean(pendingDisconnectConnId)}
-        onClose={() => setPendingDisconnectConnId(null)}
-        onConfirm={confirmDisconnect}
-        variant="danger"
-        isLoading={Boolean(disconnectingId)}
-        title="Putuskan Koneksi Akun?"
-        description="Apakah Anda yakin ingin memutuskan koneksi akun media sosial ini? Riwayat metrik terkait akan dihapus."
-        confirmLabel="Ya, Putuskan Koneksi"
       />
     </div>
   );

@@ -43,6 +43,7 @@ import {
   Input,
   Modal,
   PageHeader,
+  SegmentedControl,
   Select,
   SkeletonCard,
   useToast,
@@ -57,18 +58,6 @@ interface ProjectData {
   ownerId?: string;
   role?: 'owner' | 'editor' | 'viewer';
   createdAt?: string;
-}
-
-export interface ProjectMember {
-  id: string;
-  projectId: string;
-  userId: string;
-  role: 'owner' | 'editor' | 'viewer';
-  name: string;
-  email: string;
-  username: string;
-  createdAt?: string;
-  isOwner?: boolean;
 }
 
 interface FrameworkSnippet {
@@ -480,134 +469,6 @@ export default function ProjectsPage() {
     }
   };
 
-  // 3. Multi-User RBAC (Project Members)
-  const [members, setMembers] = useState<ProjectMember[]>([]);
-  const [loadingMembers, setLoadingMembers] = useState(false);
-  const [showInviteModal, setShowInviteModal] = useState(false);
-  const [inviteIdentifier, setInviteIdentifier] = useState("");
-  const [inviteRole, setInviteRole] = useState<"editor" | "viewer">("editor");
-  const [isInviting, setIsInviting] = useState(false);
-  const [inviteError, setInviteError] = useState<string | null>(null);
-  const [deletingMemberId, setDeletingMemberId] = useState<string | null>(null);
-  const [memberPendingRemoval, setMemberPendingRemoval] = useState<ProjectMember | null>(null);
-
-  const fetchMembers = useCallback(async (pid: string) => {
-    try {
-      setLoadingMembers(true);
-      const res = await fetch(`/api/track/projects/${pid}/members`, {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const json = await res.json();
-        setMembers(json.data || []);
-      } else {
-        setMembers([]);
-      }
-    } catch (err) {
-      console.warn('[ProjectsPage] Failed to fetch members:', err);
-    } finally {
-      setLoadingMembers(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (selectedProject?.id) {
-      fetchMembers(selectedProject.id);
-    } else {
-      setMembers([]);
-    }
-  }, [selectedProject?.id, fetchMembers]);
-
-  const handleInviteMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedProject || !inviteIdentifier.trim()) return;
-
-    try {
-      setIsInviting(true);
-      setInviteError(null);
-      const res = await fetch(`/api/track/projects/${selectedProject.id}/members`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          identifier: inviteIdentifier.trim(),
-          role: inviteRole,
-        }),
-      });
-
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || 'Gagal menambahkan anggota tim.');
-      }
-
-      setShowInviteModal(false);
-      setInviteIdentifier('');
-      toast.success('Undangan anggota tim berhasil dikirim.');
-      fetchMembers(selectedProject.id);
-    } catch (err: any) {
-      setInviteError(err.message || 'Terjadi kesalahan saat mengundang.');
-    } finally {
-      setIsInviting(false);
-    }
-  };
-
-  const handleUpdateMemberRole = async (memberId: string, newRole: "editor" | "viewer") => {
-    if (!selectedProject) return;
-    try {
-      const res = await fetch(`/api/track/projects/${selectedProject.id}/members/${memberId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ role: newRole }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Gagal mengubah hak akses');
-      toast.success(`Peran anggota diperbarui menjadi ${newRole.toUpperCase()}.`);
-      fetchMembers(selectedProject.id);
-    } catch (err: any) {
-      toast.error(err.message || 'Gagal mengubah peran anggota');
-    }
-  };
-
-  const handleRemoveMember = (memberId: string) => {
-    if (!selectedProject) return;
-    const target = members.find((m) => m.id === memberId) || {
-      id: memberId,
-      projectId: selectedProject.id,
-      userId: '',
-      role: 'viewer' as const,
-      name: 'Anggota Tim',
-      email: '',
-      username: '',
-    };
-    setMemberPendingRemoval(target);
-  };
-
-  const confirmRemoveMember = async () => {
-    if (!selectedProject || !memberPendingRemoval) return;
-
-    try {
-      setDeletingMemberId(memberPendingRemoval.id);
-      const res = await fetch(
-        `/api/track/projects/${selectedProject.id}/members/${memberPendingRemoval.id}`,
-        {
-          method: 'DELETE',
-          credentials: 'include',
-        }
-      );
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Gagal menghapus anggota');
-      toast.success(`Hak akses ${memberPendingRemoval.name || 'anggota'} berhasil dicabut.`);
-      setMemberPendingRemoval(null);
-      fetchMembers(selectedProject.id);
-    } catch (err: any) {
-      toast.error(err.message || 'Gagal menghapus anggota');
-    } finally {
-      setDeletingMemberId(null);
-    }
-  };
-
   // Kalkulasi snippet aktif
   const activeSnippet =
     FRAMEWORK_SNIPPETS.find((fw) => fw.id === selectedFramework) ||
@@ -880,159 +741,6 @@ export default function ProjectsPage() {
         )}
       </Card>
 
-      {/* Kartu Manajemen Anggota Tim & Hak Akses (Multi-User RBAC) */}
-      {selectedProject && (
-        <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                  <Users className="w-3.5 h-3.5" />
-                </div>
-                <h2 className="text-sm font-bold text-zinc-900">
-                  Anggota Tim &amp; Hak Akses (RBAC)
-                </h2>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold font-mono">
-                  {selectedProject.name}
-                </span>
-                {selectedProject.role && (
-                  <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
-                      selectedProject.role === 'owner'
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : selectedProject.role === 'editor'
-                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                        : 'bg-zinc-100 text-zinc-600 border-zinc-200'
-                    }`}
-                  >
-                    Peran Anda: {selectedProject.role.toUpperCase()}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-zinc-500">
-                Atur kolaborasi multi-user untuk brand atau klien agensi. Owner memiliki akses penuh, Editor mengelola koneksi media sosial &amp; kampanye, Viewer hanya melihat metrik.
-              </p>
-            </div>
-
-            {(!selectedProject.role || selectedProject.role === 'owner') && (
-              <button
-                type="button"
-                onClick={() => {
-                  setInviteIdentifier('');
-                  setInviteRole('editor');
-                  setInviteError(null);
-                  setShowInviteModal(true);
-                }}
-                className="h-8 px-3 text-xs bg-zinc-900 hover:bg-zinc-800 text-white font-medium rounded-lg transition-all cursor-pointer flex items-center gap-1.5 shadow-card"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Undang Anggota</span>
-              </button>
-            )}
-          </div>
-
-          {loadingMembers ? (
-            <div className="p-4 text-center text-xs text-zinc-400">
-              Memuat daftar anggota tim...
-            </div>
-          ) : members.length === 0 ? (
-            <div className="p-6 rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 text-center space-y-2">
-              <Users className="w-6 h-6 text-zinc-400 mx-auto" />
-              <div className="text-xs font-semibold text-zinc-700">Belum ada anggota tim terdaftar</div>
-              <p className="text-[11px] text-zinc-500 max-w-md mx-auto">
-                Undang staf atau klien Anda dengan memasukkan email atau username akun Firenalytics mereka.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto border border-zinc-200 rounded-lg">
-              <table className="w-full text-left text-xs text-zinc-700">
-                <thead className="text-[11px] uppercase tracking-wider bg-zinc-50 text-zinc-500 border-b border-zinc-200">
-                  <tr>
-                    <th className="px-4 py-2.5 font-semibold">Nama / Pengguna</th>
-                    <th className="px-4 py-2.5 font-semibold">Email</th>
-                    <th className="px-4 py-2.5 font-semibold">Peran (Role)</th>
-                    <th className="px-4 py-2.5 font-semibold">Bergabung Pada</th>
-                    <th className="px-4 py-2.5 font-semibold text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-200 bg-white text-xs">
-                  {members.map((m) => {
-                    const isMemberOwner = m.role === 'owner' || m.isOwner;
-                    const canManage = (!selectedProject.role || selectedProject.role === 'owner') && !isMemberOwner;
-
-                    return (
-                      <tr key={m.id || m.userId} className="hover:bg-zinc-50 transition-colors">
-                        <td className="px-4 py-3 font-medium text-zinc-900">
-                          <div className="flex items-center gap-2">
-                            <div className="w-6 h-6 rounded-full bg-zinc-200 text-zinc-800 font-semibold flex items-center justify-center text-[10px]">
-                              {(m.name || m.username || 'U').charAt(0).toUpperCase()}
-                            </div>
-                            <div>
-                              <div className="font-semibold leading-tight">{m.name || m.username}</div>
-                              <div className="text-[10px] text-zinc-400 font-mono">@{m.username}</div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-zinc-600">
-                          {m.email}
-                        </td>
-                        <td className="px-4 py-3">
-                          {isMemberOwner ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 w-fit">
-                              <Shield className="w-2.5 h-2.5 text-emerald-600" />
-                              OWNER
-                            </span>
-                          ) : canManage ? (
-                            <select
-                              value={m.role}
-                              onChange={(e) => handleUpdateMemberRole(m.id, e.target.value as 'editor' | 'viewer')}
-                              className="px-2 py-1 rounded text-[11px] font-semibold border border-zinc-200 bg-white text-zinc-800 focus:outline-none cursor-pointer"
-                            >
-                              <option value="editor">EDITOR (Akses Penuh Fitur)</option>
-                              <option value="viewer">VIEWER (Hanya Lihat)</option>
-                            </select>
-                          ) : (
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border inline-block ${
-                                m.role === 'editor'
-                                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                  : 'bg-zinc-100 text-zinc-600 border-zinc-200'
-                              }`}
-                            >
-                              {m.role.toUpperCase()}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-zinc-500 text-[11px]">
-                          {m.createdAt ? new Date(m.createdAt).toLocaleDateString('id-ID') : '-'}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          {canManage ? (
-                            <button
-                              type="button"
-                              disabled={deletingMemberId === m.id}
-                              onClick={() => handleRemoveMember(m.id)}
-                              className="p-1 rounded text-zinc-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50"
-                              title="Cabut akses anggota ini"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          ) : isMemberOwner ? (
-                            <span className="text-[10px] text-zinc-400 font-medium italic">Pemilik Proyek</span>
-                          ) : (
-                            <span className="text-[10px] text-zinc-400 italic">-</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Script Tag Snippet Generator per Framework */}
       <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1059,21 +767,16 @@ export default function ProjectsPage() {
         </div>
 
         {/* Tab Selector Framework */}
-        <div className="flex flex-wrap gap-1.5 border-b border-zinc-200 pb-3">
-          {FRAMEWORK_SNIPPETS.map((fw) => (
-            <button
-              key={fw.id}
-              type="button"
-              onClick={() => setSelectedFramework(fw.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                selectedFramework === fw.id
-                  ? "bg-zinc-900 text-white shadow-sm"
-                  : "bg-zinc-100 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-200/70"
-              }`}
-            >
-              {fw.name}
-            </button>
-          ))}
+        <div className="border-b border-zinc-200 pb-3">
+          <SegmentedControl
+            ariaLabel="Pilih framework website"
+            value={selectedFramework}
+            onChange={(val) => setSelectedFramework(val as typeof selectedFramework)}
+            items={FRAMEWORK_SNIPPETS.map((fw) => ({
+              id: fw.id,
+              label: fw.name,
+            }))}
+          />
         </div>
 
         {/* Pilihan Mode Pelacakan: Smart Auto-Capture vs Manual Selektif */}
@@ -1092,33 +795,15 @@ export default function ProjectsPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-1 bg-white border border-zinc-200 p-1 rounded-lg shrink-0">
-            <button
-              type="button"
-              onClick={() => setTrackingMode('smart')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                trackingMode === 'smart'
-                  ? 'bg-zinc-900 text-white shadow-sm'
-                  : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Smart (Otomatis)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTrackingMode('manual')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                trackingMode === 'manual'
-                  ? 'bg-zinc-900 text-white shadow-sm'
-                  : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Manual (Selektif)</span>
-            </button>
-          </div>
+          <SegmentedControl
+            ariaLabel="Pilih mode pelacakan script"
+            value={trackingMode}
+            onChange={(val) => setTrackingMode(val as 'smart' | 'manual')}
+            items={[
+              { id: 'smart', label: 'Smart (Otomatis)', icon: <Sparkles className="w-3.5 h-3.5" /> },
+              { id: 'manual', label: 'Manual (Selektif)', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
+            ]}
+          />
         </div>
 
         {/* Lokasi File Target */}
@@ -1666,106 +1351,6 @@ export default function ProjectsPage() {
         }
         confirmLabel="Ya, Hapus Project"
       />
-
-      {/* Modal Dialog: Konfirmasi Cabut Hak Akses Anggota Tim */}
-      <ConfirmDialog
-        isOpen={Boolean(memberPendingRemoval)}
-        onClose={() => setMemberPendingRemoval(null)}
-        onConfirm={confirmRemoveMember}
-        variant="danger"
-        isLoading={Boolean(deletingMemberId)}
-        title="Cabut Hak Akses Anggota?"
-        description={
-          <>
-            Pengguna <strong>{memberPendingRemoval?.name || 'ini'}</strong> akan langsung kehilangan akses ke workspace{' '}
-            <strong>{selectedProject?.name}</strong>.
-          </>
-        }
-        confirmLabel="Ya, Cabut Akses"
-      />
-
-      {/* Modal: Undang Anggota Tim ke Workspace (RBAC) */}
-      <Modal
-        isOpen={Boolean(showInviteModal && selectedProject)}
-        onClose={() => {
-          if (!isInviting) setShowInviteModal(false);
-        }}
-        closeOnBackdrop={!isInviting}
-        closeOnEsc={!isInviting}
-        hideCloseButton={isInviting}
-        size="md"
-        title={
-          <span className="flex items-center gap-3">
-            <span className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
-              <UserPlus className="w-4 h-4" />
-            </span>
-            <span>Undang Anggota Tim</span>
-          </span>
-        }
-        description={selectedProject ? `Workspace: ${selectedProject.name}` : undefined}
-        footer={
-          <>
-            <Button
-              variant="outline"
-              disabled={isInviting}
-              onClick={() => setShowInviteModal(false)}
-            >
-              Batal
-            </Button>
-            <Button
-              type="submit"
-              form="invite-member-form"
-              isLoading={isInviting}
-              loadingText="Mengirim..."
-              leftIcon={<UserPlus className="w-3.5 h-3.5" />}
-            >
-              Kirim Undangan
-            </Button>
-          </>
-        }
-      >
-        <form id="invite-member-form" onSubmit={handleInviteMember} className="space-y-4 text-xs">
-          {inviteError && (
-            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
-              <span>{inviteError}</span>
-            </div>
-          )}
-
-          <Input
-            label="Email atau Username Pengguna"
-            type="text"
-            required
-            value={inviteIdentifier}
-            onChange={(e) => setInviteIdentifier(e.target.value)}
-            placeholder="Contoh: tim@agensi.com atau alex_dev"
-            hint="Pastikan pengguna tersebut telah memiliki akun di Firenalytics."
-            className="text-xs h-9"
-            autoFocus
-          />
-
-          <Select
-            label="Peran & Hak Akses"
-            value={inviteRole}
-            onChange={(e) => setInviteRole(e.target.value as 'editor' | 'viewer')}
-            options={[
-              {
-                value: 'editor',
-                label: 'Editor — Akses Operasional Penuh (Hubungkan Akun, Link-in-Bio, Sinkronisasi)',
-              },
-              {
-                value: 'viewer',
-                label: 'Viewer — Akses Lihat Saja (Melihat Grafik & Unduh Laporan)',
-              },
-            ]}
-            className="text-xs h-9"
-          />
-
-          <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-600 text-[11px] leading-relaxed">
-            Anggota yang diundang akan langsung dapat memilih workspace <strong>{selectedProject?.name}</strong> di menu samping (Sidebar) setelah undangan terkirim.
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

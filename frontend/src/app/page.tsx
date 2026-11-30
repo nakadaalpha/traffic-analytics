@@ -29,6 +29,7 @@ import {
   Flame,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { SegmentedControl } from "@/components/ui";
 
 // Hook ringan IntersectionObserver untuk animasi reveal scroll
 function useInView(options?: IntersectionObserverInit) {
@@ -215,7 +216,7 @@ export default function LandingPage() {
                 </span>
                 <Link
                   href="/dashboard"
-                  className="px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-all flex items-center gap-1.5 shadow-card cursor-pointer active:scale-[0.98]"
+                  className="h-9 px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-all flex items-center gap-1.5 shadow-card cursor-pointer active:scale-[0.98]"
                 >
                   <span>Buka Dashboard</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -225,13 +226,13 @@ export default function LandingPage() {
               <div className="flex items-center gap-2">
                 <Link
                   href="/login"
-                  className="px-3 py-2 rounded-lg text-xs font-semibold text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer"
+                  className="h-9 px-3.5 rounded-xl text-xs font-semibold text-zinc-700 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer inline-flex items-center"
                 >
                   Masuk
                 </Link>
                 <Link
                   href="/register"
-                  className="px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-all flex items-center gap-1.5 shadow-card cursor-pointer active:scale-[0.98]"
+                  className="h-9 px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-all flex items-center gap-1.5 shadow-card cursor-pointer active:scale-[0.98]"
                 >
                   <span>Daftar Gratis</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -318,41 +319,17 @@ export default function LandingPage() {
             </div>
 
             {/* Tab Persona Switcher */}
-            <div className="flex items-center bg-zinc-100 p-0.5 rounded-lg border border-zinc-200 text-xs">
-              <button
-                type="button"
-                onClick={() => setMockupTab("executive")}
-                className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                  mockupTab === "executive"
-                    ? "bg-white text-zinc-900 shadow-card"
-                    : "text-zinc-500 hover:text-zinc-900"
-                }`}
-              >
-                Divisi Manajemen (Executive)
-              </button>
-              <button
-                type="button"
-                onClick={() => setMockupTab("leads")}
-                className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                  mockupTab === "leads"
-                    ? "bg-white text-zinc-900 shadow-card"
-                    : "text-zinc-500 hover:text-zinc-900"
-                }`}
-              >
-                Divisi Penjualan (CRM Leads)
-              </button>
-              <button
-                type="button"
-                onClick={() => setMockupTab("social")}
-                className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                  mockupTab === "social"
-                    ? "bg-white text-zinc-900 shadow-card"
-                    : "text-zinc-500 hover:text-zinc-900"
-                }`}
-              >
-                Divisi Pemasaran (Media Sosial)
-              </button>
-            </div>
+            <SegmentedControl
+              size="sm"
+              ariaLabel="Pilih tampilan simulasi divisi"
+              value={mockupTab}
+              onChange={(val) => setMockupTab(val as "executive" | "leads" | "social")}
+              items={[
+                { id: "executive", label: "Divisi Manajemen (Executive)" },
+                { id: "leads", label: "Divisi Penjualan (CRM Leads)" },
+                { id: "social", label: "Divisi Pemasaran (Media Sosial)" },
+              ]}
+            />
 
             <div className="flex items-center gap-2 text-zinc-500 text-[11px]">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -804,18 +781,23 @@ export default function LandingPage() {
                 <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden transition-colors">
                   <button
                     type="button"
+                    aria-expanded={isOpen}
+                    aria-controls={`faq-panel-${idx}`}
                     onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
                     className="w-full p-4 sm:p-5 text-left flex items-center justify-between gap-4 font-semibold text-xs sm:text-sm text-zinc-900 hover:bg-zinc-50 transition-colors cursor-pointer"
                   >
                     <span>{item.q}</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-200 ${
                         isOpen ? "rotate-180 text-zinc-900" : ""
                       }`}
                     />
                   </button>
                   {isOpen && (
-                    <div className="px-4 pb-4 sm:px-5 sm:pb-5 text-xs text-zinc-600 leading-relaxed border-t border-zinc-100 pt-3 animate-ui-fade-in">
+                    <div
+                      id={`faq-panel-${idx}`}
+                      className="px-4 pb-4 sm:px-5 sm:pb-5 text-xs text-zinc-600 leading-relaxed border-t border-zinc-100 pt-3 animate-ui-fade-in"
+                    >
                       {item.a}
                     </div>
                   )}
@@ -886,7 +868,7 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="text-[11px] text-zinc-400 text-center sm:text-left border-t border-zinc-100 pt-4">
+          <div className="text-[11px] text-zinc-500 text-center sm:text-left border-t border-zinc-100 pt-4">
             &copy; {new Date().getFullYear()} Firenalytics. Hak Cipta Dilindungi Undang-Undang.
           </div>
         </div>

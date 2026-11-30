@@ -15,6 +15,7 @@ import {
   Modal,
   PageHeader,
   Select,
+  Tabs,
   useToast,
 } from '@/components/ui';
 import {
@@ -40,9 +41,11 @@ import {
   Briefcase,
   Clock,
   ExternalLink,
+  Share2,
 } from 'lucide-react';
+import { SocialConnectionsManager } from '@/components/social/SocialConnectionsManager';
 
-type SettingsTab = 'profile' | 'security' | 'preferences' | 'privacy';
+type SettingsTab = 'profile' | 'security' | 'connections' | 'preferences' | 'privacy';
 
 interface FeedbackMessage {
   type: 'success' | 'error';
@@ -102,9 +105,23 @@ export default function SettingsPage() {
     return h;
   }, []);
 
-  // Refresh profil lengkap saat masuk ke /dashboard/settings
+  // Refresh profil lengkap saat masuk ke /dashboard/settings & dukung deep-link ?tab=connections
   useEffect(() => {
     refreshUser();
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      if (
+        tabParam === 'connections' ||
+        params.get('status') === 'success' ||
+        params.get('connected_account_id') ||
+        params.get('connectedAccountId')
+      ) {
+        setActiveTab('connections');
+      } else if (tabParam === 'security' || tabParam === 'preferences' || tabParam === 'privacy') {
+        setActiveTab(tabParam);
+      }
+    }
   }, [refreshUser]);
 
   // -------------------------------------------------------------
@@ -525,34 +542,21 @@ export default function SettingsPage() {
       </Card>
 
       {/* Tab Navigation Bar */}
-      <div role="tablist" aria-label="Kategori pengaturan akun" className="border-b border-zinc-200 flex items-center gap-1 overflow-x-auto">
-        {[
-          { id: 'profile' as const, label: 'Profil & Workspace', icon: UserIcon },
-          { id: 'security' as const, label: 'Keamanan & Sesi', icon: ShieldCheck },
-          { id: 'preferences' as const, label: 'Preferensi Analitik', icon: SlidersHorizontal },
-          { id: 'privacy' as const, label: 'Privasi & Hapus Akun', icon: AlertTriangle },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                isActive
-                  ? 'border-zinc-900 text-zinc-900 font-semibold'
-                  : 'border-transparent text-zinc-500 hover:text-zinc-800 hover:border-zinc-300'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <Tabs
+        ariaLabel="Kategori pengaturan akun"
+        value={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { id: 'profile', label: 'Profil & Workspace', icon: <UserIcon className="w-3.5 h-3.5" /> },
+          { id: 'security', label: 'Keamanan & Sesi', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
+          { id: 'connections', label: 'Koneksi Media Sosial', icon: <Share2 className="w-3.5 h-3.5" /> },
+          { id: 'preferences', label: 'Preferensi Analitik', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
+          { id: 'privacy', label: 'Privasi & Hapus Akun', icon: <AlertTriangle className="w-3.5 h-3.5" /> },
+        ]}
+      />
+
+      {/* TAB 3: KONEKSI MEDIA SOSIAL */}
+      {activeTab === 'connections' && <SocialConnectionsManager />}
 
       {/* TAB 1: PROFIL & WORKSPACE */}
       {activeTab === 'profile' && (
