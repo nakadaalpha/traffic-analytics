@@ -56,6 +56,84 @@ export function isInstagramUrlExpired(url: string | null | undefined): boolean {
   }
 }
 
+export async function resolveComposioAccountHandle(
+  composio: any,
+  platform: string,
+  connectedAccountId: string,
+  userId: string,
+  accInfo?: any
+): Promise<string | null> {
+  const directHandle =
+    accInfo?.userIdentifier ||
+    accInfo?.accountName ||
+    accInfo?.data?.username ||
+    accInfo?.data?.handle ||
+    accInfo?.data?.name ||
+    accInfo?.params?.username ||
+    accInfo?.params?.name ||
+    null;
+
+  if (directHandle && String(directHandle).trim()) {
+    return String(directHandle).trim();
+  }
+
+  if (platform.toLowerCase() === 'youtube' && composio && connectedAccountId) {
+    try {
+      const ytRes: any = await composio.tools
+        .execute('YOUTUBE_LIST_CHANNELS', {
+          connectedAccountId,
+          userId,
+          arguments: {
+            part: 'snippet',
+            mine: true,
+          },
+        })
+        .catch(() => null);
+      const ch = ytRes?.data?.items?.[0];
+      const ytHandle =
+        ch?.snippet?.customUrl ||
+        (ch?.snippet?.title
+          ? ch.snippet.title.startsWith('@')
+            ? ch.snippet.title
+            : `@${ch.snippet.title}`
+          : null);
+      if (ytHandle && String(ytHandle).trim()) {
+        return String(ytHandle).trim();
+      }
+    } catch {
+      // Ignore transient YouTube channel lookup errors
+    }
+  }
+
+  if (platform.toLowerCase() === 'facebook' && composio && connectedAccountId) {
+    const fbTools = ['FACEBOOK_GET_USER_PAGES', 'FACEBOOK_GET_MY_PAGES', 'FACEBOOK_GET_USER_INFO'];
+    for (const toolName of fbTools) {
+      try {
+        const res: any = await composio.tools
+          .execute(toolName, {
+            connectedAccountId,
+            userId,
+            arguments: {},
+          })
+          .catch(() => null);
+        const pageOrUserName =
+          res?.data?.data?.[0]?.name ||
+          res?.data?.pages?.[0]?.name ||
+          res?.data?.name ||
+          res?.data?.username ||
+          null;
+        if (pageOrUserName && String(pageOrUserName).trim()) {
+          return String(pageOrUserName).trim();
+        }
+      } catch {
+        // Continue to next fallback tool
+      }
+    }
+  }
+
+  return null;
+}
+
 /**
  * Helper untuk mengonversi kode periode ('7d', '30d', 'this_month', 'last_month', 'all', 'custom')
  * menjadi rentang timestamp ISO 8601 (startIso & endIso).
@@ -467,6 +545,7 @@ composioRouter.post('/connect', async (c) => {
       null;
 
     const connectedAccountId =
+      (connectionRequest as any).id ||
       (connectionRequest as any).connectedAccountId ||
       (connectionRequest as any).connected_account_id ||
       `conn_${Date.now().toString(36)}`;
@@ -543,7 +622,7 @@ composioRouter.post('/callback', async (c) => {
       }
     }
 
-    // 1. Update status koneksi terbaru yang INITIATED menjadi ACTIVE
+    // 1. Update status koneksi terbaru yang INITIATED menjadi ACTIVE (scoped by platform)
     await c.env.DB.prepare(
       `UPDATE social_connections 
        SET status = 'ACTIVE',
@@ -555,7 +634,7 @@ composioRouter.post('/callback', async (c) => {
        WHERE id IN (
          SELECT id FROM social_connections 
          WHERE user_id = ? 
-           AND (composio_connection_id = ? OR status = 'INITIATED')
+           AND (composio_connection_id = ? OR (platform = ? AND status = 'INITIATED'))
          ORDER BY created_at DESC LIMIT 1
        );`
     )
@@ -568,7 +647,8 @@ composioRouter.post('/callback', async (c) => {
         accountLabel,
         accountLabel,
         user.id,
-        connectedAccountId
+        connectedAccountId,
+        platform
       )
       .run();
 
@@ -635,6 +715,126 @@ composioRouter.get('/status', async (c) => {
     const { results } = await c.env.DB.prepare(query)
       .bind(...params)
       .all();
+
+    // Auto-reconcile any INITIATED connections against Composio in case OAuth completed in another tab
+    const initiatedRows = (results || []).filter(
+      (r: any) => r.status === 'INITIATED' && r.composio_connection_id
+    );
+    if (initiatedRows.length > 0 && c.env.COMPOSIO_API_KEY) {
+      try {
+        const composio = getComposioClient(c.env.COMPOSIO_API_KEY);
+        let listedAccounts: any[] | null = null;
+
+        await Promise.all(
+          initiatedRows.map(async (row: any) => {
+            try {
+              let matchedAccount: any = null;
+              if (!String(row.composio_connection_id).startsWith('conn_')) {
+                const accInfo: any = await composio.connectedAccounts
+                  .get(row.composio_connection_id)
+                  .catch(() => null);
+                if (String(accInfo?.status || '').toUpperCase() === 'ACTIVE') {
+                  matchedAccount = accInfo;
+                }
+              }
+
+              // Fallback: if stored ID was a synthetic conn_... placeholder, match via user's active Composio accounts
+              if (!matchedAccount) {
+                if (listedAccounts === null) {
+                  const listRes: any = await composio.connectedAccounts
+                    .list({ userIds: [user.id] })
+                    .catch(() => null);
+                  listedAccounts = Array.isArray(listRes?.items)
+                    ? listRes.items
+                    : Array.isArray(listRes)
+                    ? listRes
+                    : [];
+                }
+                const targetPlat = String(row.platform || '').toLowerCase();
+                matchedAccount = (listedAccounts || []).find((acc: any) => {
+                  const accPlat = String(
+                    acc?.toolkit?.slug ||
+                      acc?.toolkitSlug ||
+                      acc?.authConfig?.toolkit?.slug ||
+                      acc?.appName ||
+                      acc?.appUniqueId ||
+                      ''
+                  ).toLowerCase();
+                  return (
+                    (accPlat === targetPlat || accPlat.includes(targetPlat)) &&
+                    String(acc?.status || '').toUpperCase() === 'ACTIVE'
+                  );
+                });
+              }
+
+              if (matchedAccount) {
+                const realConnId = matchedAccount.id || row.composio_connection_id;
+                const resolvedHandle =
+                  (await resolveComposioAccountHandle(
+                    composio,
+                    row.platform,
+                    realConnId,
+                    user.id,
+                    matchedAccount
+                  )) ||
+                  row.account_handle ||
+                  null;
+                await c.env.DB.prepare(
+                  `UPDATE social_connections
+                   SET status = 'ACTIVE',
+                       composio_connection_id = ?,
+                       account_handle = COALESCE(?, account_handle),
+                       last_synced_at = datetime('now')
+                   WHERE id = ?;`
+                )
+                  .bind(realConnId, resolvedHandle, row.id)
+                  .run();
+                row.status = 'ACTIVE';
+                row.composio_connection_id = realConnId;
+                row.account_handle = resolvedHandle;
+                row.last_synced_at = new Date().toISOString();
+              }
+            } catch {
+              // Ignore transient lookup errors for incomplete OAuth attempts
+            }
+          })
+        );
+      } catch {}
+    }
+
+    // Backfill missing account_handle for already-ACTIVE connections (e.g. Facebook Page/User name)
+    const missingHandleActive = (results || []).filter(
+      (r: any) => r.status === 'ACTIVE' && !r.account_handle && r.composio_connection_id
+    );
+    if (missingHandleActive.length > 0 && c.env.COMPOSIO_API_KEY) {
+      try {
+        const composio = getComposioClient(c.env.COMPOSIO_API_KEY);
+        await Promise.all(
+          missingHandleActive.map(async (row: any) => {
+            try {
+              const accInfo: any = !String(row.composio_connection_id).startsWith('conn_')
+                ? await composio.connectedAccounts.get(row.composio_connection_id).catch(() => null)
+                : null;
+              const resolved = await resolveComposioAccountHandle(
+                composio,
+                row.platform,
+                row.composio_connection_id,
+                user.id,
+                accInfo
+              );
+              if (resolved) {
+                await c.env.DB.prepare(
+                  `UPDATE social_connections SET account_handle = ? WHERE id = ?;`
+                )
+                  .bind(resolved, row.id)
+                  .run();
+                row.account_handle = resolved;
+              }
+            } catch {}
+          })
+        );
+      } catch {}
+    }
 
     return c.json({
       success: true,
@@ -2642,14 +2842,20 @@ composioRouter.post('/leads/sync', async (c) => {
     const body = await c.req.json().catch(() => ({}));
     const projectId = String(body.projectId || c.req.query('projectId') || 'prj_default').trim();
 
-    // Check active connections for messaging platforms
-    const { results: conns } = await c.env.DB.prepare(
-      `SELECT id, platform, composio_connection_id, account_handle, user_id, project_id
-       FROM social_connections
-       WHERE user_id = ? AND status = 'ACTIVE' AND platform IN ('whatsapp', 'instagram', 'facebook', 'gmail');`
-    )
-      .bind(user.id)
-      .all<any>();
+    // Check active connections for messaging platforms (scoped by projectId when provided)
+    const hasExplicitProject = Boolean(projectId && projectId !== 'prj_default');
+    const connsQuery = hasExplicitProject
+      ? `SELECT id, platform, composio_connection_id, account_handle, user_id, project_id
+         FROM social_connections
+         WHERE user_id = ? AND project_id = ? AND status = 'ACTIVE' AND platform IN ('whatsapp', 'instagram', 'facebook', 'gmail');`
+      : `SELECT id, platform, composio_connection_id, account_handle, user_id, project_id
+         FROM social_connections
+         WHERE user_id = ? AND status = 'ACTIVE' AND platform IN ('whatsapp', 'instagram', 'facebook', 'gmail');`;
+
+    const stmt = c.env.DB.prepare(connsQuery);
+    const { results: conns } = hasExplicitProject
+      ? await stmt.bind(user.id, projectId).all<any>()
+      : await stmt.bind(user.id).all<any>();
 
     let composio = null;
     if (c.env.COMPOSIO_API_KEY) {

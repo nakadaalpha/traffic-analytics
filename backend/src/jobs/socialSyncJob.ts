@@ -9,6 +9,28 @@ export interface SyncJobEnv {
 }
 
 /**
+ * Parses compact subscriber/view strings like "1.24K subscribers", "1,5 jt", "352".
+ */
+function parseCompactYouTubeCount(raw: string): number {
+  const cleaned = String(raw || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const match = cleaned.match(/([\d.,]+)\s*(k|m|b|rb|jt|miliar)?/);
+  if (!match) return 0;
+  let numStr = match[1];
+  const suffix = match[2] || '';
+  if (suffix && numStr.includes(',')) {
+    numStr = numStr.replace(',', '.');
+  } else {
+    numStr = numStr.replace(/,/g, '');
+  }
+  const base = parseFloat(numStr);
+  if (isNaN(base)) return 0;
+  if (suffix === 'k' || suffix === 'rb') return Math.round(base * 1_000);
+  if (suffix === 'm' || suffix === 'jt') return Math.round(base * 1_000_000);
+  if (suffix === 'b' || suffix === 'miliar') return Math.round(base * 1_000_000_000);
+  return Math.round(base);
+}
+
+/**
  * Scheduled background worker job to sync social media metrics
  * (YouTube, Twitter/X, Instagram, etc.) via Composio v3 without blocking HTTP requests.
  */
@@ -73,13 +95,19 @@ export async function handleSocialMediaSync(env: SyncJobEnv, targetConnectionId?
             const accInfo: any = await composio.connectedAccounts.get(conn.composio_connection_id).catch(() => null);
             if (accInfo) {
               const realHandle =
+                accInfo.userIdentifier ||
+                accInfo.accountName ||
                 accInfo.data?.username ||
                 accInfo.data?.handle ||
                 accInfo.data?.name ||
-                accInfo.params?.username;
+                accInfo.params?.username ||
+                accInfo.params?.name;
 
               if (realHandle) {
-                const formattedHandle = realHandle.startsWith('@') ? realHandle : `@${realHandle}`;
+                const formattedHandle =
+                  conn.platform === 'facebook' || realHandle.startsWith('@')
+                    ? String(realHandle).trim()
+                    : `@${String(realHandle).trim()}`;
                 await env.DB.prepare(
                   `UPDATE social_connections SET account_handle = ? WHERE id = ?;`
                 ).bind(formattedHandle, conn.id).run();
@@ -89,7 +117,7 @@ export async function handleSocialMediaSync(env: SyncJobEnv, targetConnectionId?
 
             // Eksekusi tool spesifik platform untuk menarik statistik riil channel / akun
             if (conn.platform === 'youtube') {
-              const ytRes: any = await composio.tools.execute('YOUTUBE_LIST_CHANNELS', {
+              let ytRes: any = await composio.tools.execute('YOUTUBE_LIST_CHANNELS', {
                 connectedAccountId: conn.composio_connection_id,
                 userId: conn.user_id,
                 arguments: {
@@ -101,8 +129,24 @@ export async function handleSocialMediaSync(env: SyncJobEnv, targetConnectionId?
                 return null;
               });
 
-              if (ytRes && ytRes.data && Array.isArray(ytRes.data.items) && ytRes.data.items.length > 0) {
-                const ch = ytRes.data.items[0];
+              let ytItems: any[] = Array.isArray(ytRes?.data?.items) ? ytRes.data.items : [];
+              if (ytItems.length === 0 && conn.account_handle && !String(conn.account_handle).includes(' ')) {
+                const handleClean = String(conn.account_handle).replace(/^@/, '').trim();
+                const handleRes: any = await composio.tools.execute('YOUTUBE_LIST_CHANNELS', {
+                  connectedAccountId: conn.composio_connection_id,
+                  userId: conn.user_id,
+                  arguments: {
+                    part: 'snippet,statistics,contentDetails',
+                    forHandle: handleClean,
+                  },
+                }).catch(() => null);
+                if (Array.isArray(handleRes?.data?.items)) {
+                  ytItems = handleRes.data.items;
+                }
+              }
+
+              if (ytItems.length > 0) {
+                const ch = ytItems[0];
                 if (ch.statistics) {
                   if (ch.statistics.subscriberCount !== undefined) currentSubscribers = Number(ch.statistics.subscriberCount);
                   if (ch.statistics.viewCount !== undefined) currentViews = Number(ch.statistics.viewCount);
@@ -126,6 +170,36 @@ export async function handleSocialMediaSync(env: SyncJobEnv, targetConnectionId?
                   await env.DB.prepare(`UPDATE social_connections SET account_handle = ? WHERE id = ?;`).bind(chHandle, conn.id).run();
                   conn.account_handle = chHandle;
                 }
+              }
+
+              // Zero-Quota Fallback: jika API YouTube gagal/terkena kuota dan subscriber masih 0, baca dari halaman publik channel
+              if (currentSubscribers === 0 && conn.account_handle && !String(conn.account_handle).includes(' ')) {
+                try {
+                  const h = String(conn.account_handle).startsWith('@')
+                    ? String(conn.account_handle)
+                    : `@${String(conn.account_handle)}`;
+                  const pageRes = await fetch(`https://www.youtube.com/${encodeURIComponent(h)}`, {
+                    headers: {
+                      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                      'Accept-Language': 'en-US,en;q=0.9',
+                    },
+                  });
+                  if (pageRes.ok) {
+                    const html = await pageRes.text();
+                    const subMatch =
+                      html.match(/"content":\s*"([\d.,]+\s*(?:[kmb])?\s*subscribers?)"/i) ||
+                      html.match(/"accessibilityLabel":\s*"([\d.,]+\s*(?:[kmb])?\s*subscribers?)"/i) ||
+                      html.match(/"subscriberCountText":\s*\{"accessibility":\s*\{"accessibilityData":\s*\{"label":\s*"([^"]+)"/) ||
+                      html.match(/"subscriberCountText":\s*\{"simpleText":\s*"([^"]+)"/);
+                    if (subMatch?.[1]) {
+                      const parsed = parseCompactYouTubeCount(subMatch[1]);
+                      if (parsed > 0) {
+                        currentSubscribers = parsed;
+                        console.log(`[Social Sync Cron] YouTube subscriber fallback parsed: ${currentSubscribers}`);
+                      }
+                    }
+                  }
+                } catch {}
               }
             } else if (conn.platform === 'instagram') {
               const igRes: any = await composio.tools.execute('INSTAGRAM_GET_IG_USER_MEDIA', {
@@ -411,10 +485,20 @@ export async function syncSocialPostsForConnection(
             const ch = chList[0];
             const views = Number(ch.statistics?.viewCount || 0);
             const videosCount = Number(ch.statistics?.videoCount || 0);
+            const subscribersCount = Number(ch.statistics?.subscriberCount || 0);
             const chHandle = ch.snippet?.customUrl || (ch.snippet?.title ? (ch.snippet.title.startsWith('@') ? ch.snippet.title : `@${ch.snippet.title}`) : conn.account_handle || '@youtube_channel');
             await env.DB.prepare(`UPDATE social_connections SET account_handle = ? WHERE id = ?;`).bind(chHandle, conn.id).run();
             conn.account_handle = chHandle;
-            console.log(`[Social Sync] Real YouTube channel found: ${ch.snippet?.title} (${videosCount} videos, ${views} views)`);
+            if (subscribersCount > 0) {
+              await env.DB.prepare(
+                `DELETE FROM social_metrics_history WHERE connection_id = ? AND snapshot_date = ? AND metric_type = 'subscribers';`
+              ).bind(conn.id, todayDate).run().catch(() => null);
+              await env.DB.prepare(
+                `INSERT INTO social_metrics_history (connection_id, platform, metric_type, metric_value, snapshot_date, raw_payload, recorded_at)
+                 VALUES (?, 'youtube', 'subscribers', ?, ?, ?, datetime('now'));`
+              ).bind(conn.id, subscribersCount, todayDate, JSON.stringify({ syncTime: new Date().toISOString() })).run().catch(() => null);
+            }
+            console.log(`[Social Sync] Real YouTube channel found: ${ch.snippet?.title} (${subscribersCount} subs, ${videosCount} videos, ${views} views)`);
 
             // Cari ID playlist uploads (biasanya diawali dengan UU...)
             const uploadsPlaylistId =
