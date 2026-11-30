@@ -20,3 +20,11 @@ export { Modal, ConfirmDialog, type ModalProps, type ModalSize, type ConfirmDial
 export { ToastProvider, useToast, type ToastOptions, type ToastVariant } from './Toast';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Skeleton, SkeletonCard, type SkeletonProps } from './Skeleton';
+export {
+  Tabs,
+  SegmentedControl,
+  type TabOption,
+  type TabsProps,
+  type SegmentedControlProps,
+} from './Tabs';
+export { SearchInput, type SearchInputProps } from './SearchInput';
