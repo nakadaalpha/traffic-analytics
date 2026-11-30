@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
-import { Button, PageHeader, useToast } from '@/components/ui';
+import { Button, PageHeader, SearchInput, SegmentedControl, useToast } from '@/components/ui';
 
 // -------------------------------------------------------------
 // Type Definitions
@@ -360,7 +360,7 @@ function PaginationBar({
       } px-5 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs`}
     >
       {/* Kiri: Ringkasan Data */}
-      <div className="text-zinc-500 font-medium text-center sm:text-left">
+      <div className="text-zinc-600 font-medium text-center sm:text-left tabular-nums">
         Menampilkan{' '}
         <span className="font-semibold text-zinc-900">
           {totalItems === 0 ? 0 : startIndex + 1}
@@ -373,7 +373,7 @@ function PaginationBar({
       {/* Kanan: Pilihan Konten per Halaman & Navigasi Halaman */}
       <div className="flex items-center gap-3 sm:gap-4 flex-wrap justify-center">
         <div className="flex items-center gap-2">
-          <span className="text-zinc-500 text-[11px] whitespace-nowrap">
+          <span className="text-zinc-600 text-[11px] whitespace-nowrap">
             Konten per halaman:
           </span>
           <select
@@ -386,7 +386,7 @@ function PaginationBar({
                 onNavigateTop?.();
               }
             }}
-            className="text-xs font-semibold px-2 py-1 rounded-md border border-zinc-200 bg-white text-zinc-800 hover:border-zinc-300 focus:outline-none focus:ring-1 focus:ring-zinc-900 cursor-pointer shadow-card transition-colors"
+            className="h-9 text-xs font-semibold px-3 rounded-xl border border-zinc-200 bg-white text-zinc-800 hover:border-zinc-300 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 cursor-pointer shadow-card transition-colors"
           >
             <option value={12}>12 (3 baris)</option>
             <option value={24}>24 (6 baris)</option>
@@ -408,14 +408,14 @@ function PaginationBar({
             }}
             disabled={currentPage <= 1}
             aria-label="Halaman Sebelumnya"
-            className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-medium flex items-center gap-1 shadow-card cursor-pointer"
+            className="h-9 px-3 rounded-xl border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-medium flex items-center gap-1 shadow-card cursor-pointer"
             title="Halaman Sebelumnya"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Sebelumnya</span>
           </button>
 
-          <div className="px-2.5 py-1 text-xs font-semibold text-zinc-700 bg-zinc-100 rounded-md border border-zinc-200/80">
+          <div className="h-9 px-3 inline-flex items-center text-xs font-semibold tabular-nums text-zinc-700 bg-zinc-100 rounded-xl border border-zinc-200/80">
             Hal {currentPage} dari {totalPages}
           </div>
 
@@ -429,7 +429,7 @@ function PaginationBar({
             }}
             disabled={currentPage >= totalPages}
             aria-label="Halaman Berikutnya"
-            className="px-2.5 py-1 rounded-md border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-medium flex items-center gap-1 shadow-card cursor-pointer"
+            className="h-9 px-3 rounded-xl border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-xs font-medium flex items-center gap-1 shadow-card cursor-pointer"
             title="Halaman Berikutnya"
           >
             <span className="hidden sm:inline">Berikutnya</span>
@@ -538,13 +538,14 @@ export default function SocialPostsPage() {
   }, []);
 
   const showNotification = useCallback((type: 'success' | 'error', message: string) => {
-    setNotification({ type, message });
     if (type === 'success') {
+      setNotification(null);
       toast.success(message);
-    } else {
-      toast.error(message);
+      return;
     }
-    setTimeout(() => setNotification(null), 4500);
+    setNotification({ type, message });
+    toast.error(message);
+    setTimeout(() => setNotification(null), 6500);
   }, [toast]);
 
   // Format Helper Waktu Lokal (WIB / UTC+7)
@@ -854,21 +855,8 @@ export default function SocialPostsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Breadcrumb & Page Header */}
+      {/* Page Header */}
       <PageHeader
-        eyebrow={
-          <div className="flex items-center gap-2 text-xs text-zinc-500">
-            <Link href="/dashboard" className="hover:text-zinc-900 transition-colors">
-              Dashboard
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
-            <Link href="/dashboard/social" className="hover:text-zinc-900 transition-colors">
-              Analitik Media Sosial
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
-            <span className="font-semibold text-zinc-900">Konten &amp; Postingan</span>
-          </div>
-        }
         title="Katalog Konten & Postingan"
         description="Eksplorasi mendalam metrik performa video, postingan, likes, dan komentar di seluruh platform media sosial yang terhubung."
         actions={
@@ -937,7 +925,7 @@ export default function SocialPostsPage() {
             <span className="text-xs font-medium">Total Konten Terpantau</span>
             <PlaySquare className="w-4 h-4 text-zinc-400" />
           </div>
-          <div className="text-2xl font-black text-zinc-900 tracking-tight font-mono">
+          <div className="text-2xl font-black text-zinc-900 tracking-tight font-mono tabular-nums">
             {loading ? '...' : dynamicSummary.totalPosts.toLocaleString('id-ID')}
           </div>
           <div className="text-[11px] text-zinc-500 pt-1 flex items-center gap-1">
@@ -952,7 +940,7 @@ export default function SocialPostsPage() {
             <span className="text-xs font-medium">Total Penayangan (Views)</span>
             <Eye className="w-4 h-4 text-sky-500" />
           </div>
-          <div className="text-2xl font-black text-zinc-900 tracking-tight font-mono">
+          <div className="text-2xl font-black text-zinc-900 tracking-tight font-mono tabular-nums">
             {loading ? '...' : dynamicSummary.totalViews.toLocaleString('id-ID')}
           </div>
           <div className="text-[11px] text-zinc-500 pt-1">
@@ -966,10 +954,10 @@ export default function SocialPostsPage() {
             <span className="text-xs font-medium">Total Interaksi</span>
             <ThumbsUp className="w-4 h-4 text-rose-500" />
           </div>
-          <div className="text-2xl font-black text-zinc-900 tracking-tight font-mono">
+          <div className="text-2xl font-black text-zinc-900 tracking-tight font-mono tabular-nums">
             {loading ? '...' : dynamicSummary.totalInteractions.toLocaleString('id-ID')}
           </div>
-          <div className="text-[11px] text-zinc-500 pt-1">
+          <div className="text-[11px] text-zinc-500 pt-1 tabular-nums">
             {dynamicSummary.totalLikes.toLocaleString('id-ID')} likes, {dynamicSummary.totalComments.toLocaleString('id-ID')} komentar
           </div>
         </div>
@@ -980,7 +968,7 @@ export default function SocialPostsPage() {
             <span className="text-xs font-medium">Avg Engagement Rate</span>
             <TrendingUp className="w-4 h-4 text-emerald-500" />
           </div>
-          <div className="text-2xl font-black text-emerald-600 tracking-tight font-mono">
+          <div className="text-2xl font-black text-emerald-600 tracking-tight font-mono tabular-nums">
             {loading ? '...' : dynamicSummary.avgEngagementRate}
           </div>
           <div className="text-[11px] text-zinc-500 pt-1">
@@ -995,40 +983,30 @@ export default function SocialPostsPage() {
         <div className="p-4 border-b border-zinc-200 bg-zinc-50/60 space-y-3">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
             {/* Segmented Platform Tabs */}
-            <div className="flex items-center bg-white border border-zinc-200 rounded-lg p-0.5 shadow-card overflow-x-auto max-w-full">
-              {[
+            <SegmentedControl
+              ariaLabel="Filter platform media sosial"
+              value={platformFilter}
+              onChange={(val) => {
+                setPlatformFilter(val);
+                setSelectedConnectionId('all'); // Reset connection filter to prevent cross-platform lock
+              }}
+              items={[
                 { id: 'all', label: 'Semua Platform' },
                 { id: 'youtube', label: 'YouTube' },
                 { id: 'instagram', label: 'Instagram' },
                 { id: 'tiktok', label: 'TikTok' },
                 { id: 'facebook', label: 'Facebook' },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setPlatformFilter(tab.id);
-                    setSelectedConnectionId('all'); // Reset connection filter to prevent cross-platform lock
-                  }}
-                  className={`px-3 py-1.5 text-xs rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    platformFilter === tab.id
-                      ? 'bg-zinc-900 text-white shadow-card font-semibold'
-                      : 'text-zinc-600 hover:text-zinc-900'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+              ]}
+            />
 
             {/* Account Selector (Jika ada beberapa akun) */}
             <div className="flex items-center gap-2">
-              <span className="text-xs text-zinc-400 font-medium whitespace-nowrap">Filter Akun:</span>
+              <span className="text-xs text-zinc-600 font-medium whitespace-nowrap">Filter Akun:</span>
               <select
                 value={selectedConnectionId}
                 aria-label="Filter Akun Media Sosial"
                 onChange={(e) => setSelectedConnectionId(e.target.value)}
-                className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 cursor-pointer shadow-card"
+                className="h-9 text-xs font-semibold px-3 rounded-xl border border-zinc-200 bg-white text-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 cursor-pointer shadow-card"
               >
                 <option value="all">Semua Akun ({currentProject?.name || 'Workspace'})</option>
                 {availableConnections.map((c) => (
@@ -1043,30 +1021,27 @@ export default function SocialPostsPage() {
           {/* Search Bar, Periode Filter & Sort Dropdown */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1 flex-wrap">
             {/* Search Input */}
-            <div className="relative flex-1 min-w-[200px] max-w-md">
-              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Cari caption, judul video, handle pengunggah..."
-                aria-label="Cari caption atau konten postingan"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full text-xs pl-8 pr-3 py-2 bg-white border border-zinc-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-zinc-400 text-zinc-800 placeholder-zinc-400 shadow-card"
-              />
-            </div>
+            <SearchInput
+              wrapperClassName="flex-1 min-w-[200px] max-w-md"
+              placeholder="Cari caption, judul video, handle pengunggah..."
+              aria-label="Cari caption atau konten postingan"
+              value={searchQuery}
+              onChange={setSearchQuery}
+              clearLabel="Bersihkan pencarian konten"
+            />
 
             <div className="flex items-center gap-3 flex-wrap">
               {/* Filter Periode Rilis Konten */}
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-xs text-zinc-400 font-medium flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-zinc-400" />
+                <span className="text-xs text-zinc-600 font-medium flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5 text-zinc-500" />
                   Periode:
                 </span>
                 <select
                   value={periodFilter}
                   aria-label="Filter Periode Konten"
                   onChange={(e) => setPeriodFilter(e.target.value)}
-                  className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 cursor-pointer shadow-card"
+                  className="h-9 text-xs font-semibold px-3 rounded-xl border border-zinc-200 bg-white text-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 cursor-pointer shadow-card"
                 >
                   <option value="all">Semua Waktu</option>
                   <option value="24h">24 Jam Terakhir</option>
@@ -1080,15 +1055,15 @@ export default function SocialPostsPage() {
 
               {/* Sort Selector */}
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-xs text-zinc-400 font-medium flex items-center gap-1">
-                  <ArrowUpDown className="w-3.5 h-3.5" />
+                <span className="text-xs text-zinc-600 font-medium flex items-center gap-1">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-zinc-500" />
                   Urutkan:
                 </span>
                 <select
                   value={sortBy}
                   aria-label="Urutkan Konten Postingan"
                   onChange={(e) => setSortBy(e.target.value as any)}
-                  className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 cursor-pointer shadow-card"
+                  className="h-9 text-xs font-semibold px-3 rounded-xl border border-zinc-200 bg-white text-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 cursor-pointer shadow-card"
                 >
                   <option value="recent">Tanggal Rilis Terbaru</option>
                   <option value="views">Penayangan Terbanyak (Views)</option>
@@ -1102,19 +1077,19 @@ export default function SocialPostsPage() {
           {/* Sub-bar Tanggal Kustom jika periode 'custom' terpilih */}
           {periodFilter === 'custom' && (
             <div className="flex items-center gap-2 pt-2 border-t border-zinc-200/60 text-xs flex-wrap">
-              <span className="text-zinc-500 font-medium">Dari Tanggal:</span>
+              <span className="text-zinc-600 font-medium">Dari Tanggal:</span>
               <input
                 type="date"
                 value={customStartDate}
                 onChange={(e) => setCustomStartDate(e.target.value)}
-                className="px-2.5 py-1 bg-white border border-zinc-200 rounded-md text-xs font-medium text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 shadow-card"
+                className="h-9 px-3 bg-white border border-zinc-200 rounded-xl text-xs font-medium text-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 shadow-card"
               />
-              <span className="text-zinc-500 font-medium">Sampai:</span>
+              <span className="text-zinc-600 font-medium">Sampai:</span>
               <input
                 type="date"
                 value={customEndDate}
                 onChange={(e) => setCustomEndDate(e.target.value)}
-                className="px-2.5 py-1 bg-white border border-zinc-200 rounded-md text-xs font-medium text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-400 shadow-card"
+                className="h-9 px-3 bg-white border border-zinc-200 rounded-xl text-xs font-medium text-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 shadow-card"
               />
               {(customStartDate || customEndDate) && (
                 <button
@@ -1123,7 +1098,7 @@ export default function SocialPostsPage() {
                     setCustomStartDate('');
                     setCustomEndDate('');
                   }}
-                  className="px-2 py-1 text-[11px] text-zinc-500 hover:text-zinc-900 font-medium cursor-pointer underline"
+                  className="h-9 px-3 text-xs text-zinc-600 hover:text-zinc-900 bg-white border border-zinc-200 rounded-xl font-medium cursor-pointer shadow-card transition-colors"
                 >
                   Reset Tanggal
                 </button>

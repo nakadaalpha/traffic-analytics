@@ -56,6 +56,8 @@ import {
   ConfirmDialog,
   Modal,
   PageHeader,
+  SearchInput,
+  SegmentedControl,
   useToast,
 } from "@/components/ui";
 
@@ -2317,44 +2319,26 @@ export default function LeadsPage() {
           {/* Left Section: View Mode Switcher + Modular Filter Dropdown Pills */}
         <div className="flex items-center gap-2 flex-wrap">
           {/* View Mode Segmented Switcher (Kanban | Tabel) */}
-          <div className="flex items-center p-0.5 rounded-lg border border-zinc-200 bg-zinc-100 text-xs shadow-card shrink-0">
-            <button
-              type="button"
-              onClick={() => setViewMode("kanban")}
-              className={`px-2.5 py-1.5 rounded-md font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
-                viewMode === "kanban"
-                  ? "bg-white text-zinc-900 shadow-card font-semibold"
-                  : "text-zinc-500 hover:text-zinc-900"
-              }`}
-              title="Tampilan Papan Kanban"
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Kanban</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("table")}
-              className={`px-2.5 py-1.5 rounded-md font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
-                viewMode === "table"
-                  ? "bg-white text-zinc-900 shadow-card font-semibold"
-                  : "text-zinc-500 hover:text-zinc-900"
-              }`}
-              title="Tampilan Daftar Tabel"
-            >
-              <List className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Tabel</span>
-            </button>
-          </div>
+          <SegmentedControl
+            ariaLabel="Pilih mode tampilan prospek"
+            value={viewMode}
+            onChange={setViewMode}
+            items={[
+              { id: "kanban", label: "Kanban", icon: <LayoutGrid className="w-3.5 h-3.5" /> },
+              { id: "table", label: "Tabel", icon: <List className="w-3.5 h-3.5" /> },
+            ]}
+          />
 
           <div className="h-4 w-px bg-zinc-200 mx-0.5 hidden sm:block" />
 
           {/* 1. Saluran Filter Dropdown Pill */}
           <div className="relative inline-flex items-center">
-            <Globe className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
+            <Globe className="w-3.5 h-3.5 text-zinc-500 absolute left-3 pointer-events-none" />
             <select
               value={selectedPlatform}
               onChange={(e) => setSelectedPlatform(e.target.value)}
-              className={`appearance-none pl-8 pr-7 py-1.5 text-xs rounded-lg border cursor-pointer shadow-card transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-900 ${
+              aria-label="Saring berdasarkan saluran prospek"
+              className={`h-9 appearance-none pl-8 pr-7 text-xs rounded-xl border cursor-pointer shadow-card transition-colors focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 ${
                 selectedPlatform !== "all"
                   ? "border-zinc-900 bg-zinc-50 text-zinc-900 font-semibold"
                   : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 font-medium"
@@ -2369,16 +2353,17 @@ export default function LeadsPage() {
               <option value="gmail">Gmail ({stats.byPlatform?.gmail || 0})</option>
               <option value="website">Formulir Web ({stats.byPlatform?.website || 0})</option>
             </select>
-            <ChevronDown className="w-3 h-3 text-zinc-400 absolute right-2.5 pointer-events-none" />
+            <ChevronDown className="w-3.5 h-3.5 text-zinc-500 absolute right-2.5 pointer-events-none" />
           </div>
 
           {/* 2. Akun Filter Dropdown Pill (Multi-Account Scoping) */}
           <div className="relative inline-flex items-center">
-            <User className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
+            <User className="w-3.5 h-3.5 text-zinc-500 absolute left-3 pointer-events-none" />
             <select
               value={selectedConnectionId}
               onChange={(e) => setSelectedConnectionId(e.target.value)}
-              className={`appearance-none pl-8 pr-7 py-1.5 text-xs rounded-lg border cursor-pointer shadow-card transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-900 max-w-[240px] truncate ${
+              aria-label="Saring prospek berdasarkan akun media sosial"
+              className={`h-9 appearance-none pl-8 pr-7 text-xs rounded-xl border cursor-pointer shadow-card transition-colors focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 max-w-[240px] truncate ${
                 selectedConnectionId !== "all"
                   ? "border-zinc-900 bg-zinc-50 text-zinc-900 font-semibold"
                   : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 font-medium"
@@ -2395,16 +2380,17 @@ export default function LeadsPage() {
                 </option>
               ))}
             </select>
-            <ChevronDown className="w-3 h-3 text-zinc-400 absolute right-2.5 pointer-events-none" />
+            <ChevronDown className="w-3.5 h-3.5 text-zinc-500 absolute right-2.5 pointer-events-none" />
           </div>
 
           {/* 3. Status Pipeline CRM Dropdown Pill */}
           <div className="relative inline-flex items-center">
-            <Tag className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
+            <Tag className="w-3.5 h-3.5 text-zinc-500 absolute left-3 pointer-events-none" />
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className={`appearance-none pl-8 pr-7 py-1.5 text-xs rounded-lg border cursor-pointer shadow-card transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-900 ${
+              aria-label="Saring prospek berdasarkan status pipeline CRM"
+              className={`h-9 appearance-none pl-8 pr-7 text-xs rounded-xl border cursor-pointer shadow-card transition-colors focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 ${
                 statusFilter !== "all"
                   ? "border-zinc-900 bg-zinc-50 text-zinc-900 font-semibold"
                   : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 font-medium"
@@ -2419,16 +2405,17 @@ export default function LeadsPage() {
               <option value="CONVERTED">🟢 Closing / Deal ({stats.byStatus?.CONVERTED || 0})</option>
               <option value="LOST">⚪ Lost / Spam ({(stats.byStatus?.LOST || 0) + (stats.byStatus?.SPAM || 0)})</option>
             </select>
-            <ChevronDown className="w-3 h-3 text-zinc-400 absolute right-2.5 pointer-events-none" />
+            <ChevronDown className="w-3.5 h-3.5 text-zinc-500 absolute right-2.5 pointer-events-none" />
           </div>
 
           {/* 4. Filter Rentang Waktu (Multi-Period Dropdown Pill) */}
           <div className="relative inline-flex items-center">
-            <Calendar className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none" />
+            <Calendar className="w-3.5 h-3.5 text-zinc-500 absolute left-3 pointer-events-none" />
             <select
               value={periodFilter}
               onChange={(e) => setPeriodFilter(e.target.value)}
-              className={`appearance-none pl-8 pr-7 py-1.5 text-xs rounded-lg border cursor-pointer shadow-card transition-colors focus:outline-none focus:ring-1 focus:ring-zinc-900 ${
+              aria-label="Saring prospek berdasarkan rentang waktu"
+              className={`h-9 appearance-none pl-8 pr-7 text-xs rounded-xl border cursor-pointer shadow-card transition-colors focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 ${
                 periodFilter !== "all"
                   ? "border-zinc-900 bg-zinc-50 text-zinc-900 font-semibold"
                   : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 font-medium"
@@ -2443,7 +2430,7 @@ export default function LeadsPage() {
               <option value="last_month">Bulan Lalu</option>
               <option value="custom">Kustom Rentang...</option>
             </select>
-            <ChevronDown className="w-3 h-3 text-zinc-400 absolute right-2.5 pointer-events-none" />
+            <ChevronDown className="w-3.5 h-3.5 text-zinc-500 absolute right-2.5 pointer-events-none" />
           </div>
 
           {/* 5. Quick Filter: Prioritas Follow-up Jatuh Tempo (Hanya muncul jika ada prospek jatuh tempo) */}
@@ -2451,17 +2438,17 @@ export default function LeadsPage() {
             <button
               type="button"
               onClick={() => setFilterDueToday((prev) => !prev)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs border flex items-center gap-1.5 transition-colors cursor-pointer shadow-card ${
+              className={`h-9 px-3 rounded-xl text-xs border flex items-center gap-1.5 transition-colors cursor-pointer shadow-card ${
                 filterDueToday
                   ? "bg-amber-500 border-amber-600 text-white font-semibold"
-                  : "bg-white border-amber-200 text-amber-700 hover:bg-amber-50 font-medium"
+                  : "bg-white border-amber-200 text-amber-800 hover:bg-amber-50 font-medium"
               }`}
               title="Tampilkan hanya prospek yang jadwal follow-up jatuh tempo hari ini"
             >
               <Clock className="w-3.5 h-3.5" />
               <span>Jatuh Tempo</span>
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
                   filterDueToday
                     ? "bg-white/20 text-white"
                     : "bg-amber-100 text-amber-800"
@@ -2477,17 +2464,17 @@ export default function LeadsPage() {
             <button
               type="button"
               onClick={() => setFilterSlaCritical((prev) => !prev)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs border flex items-center gap-1.5 transition-colors cursor-pointer shadow-card ${
+              className={`h-9 px-3 rounded-xl text-xs border flex items-center gap-1.5 transition-colors cursor-pointer shadow-card ${
                 filterSlaCritical
                   ? "bg-rose-600 border-rose-700 text-white font-semibold"
                   : "bg-white border-rose-200 text-rose-700 hover:bg-rose-50 font-medium"
               }`}
               title="Tampilkan hanya prospek baru yang belum dihubungi lebih dari 1 jam (SLA Kritis)"
             >
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
+              <AlertTriangle className={`w-3.5 h-3.5 ${filterSlaCritical ? "text-white" : "text-rose-500"}`} />
               <span>SLA Kritis</span>
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
                   filterSlaCritical
                     ? "bg-white/20 text-white"
                     : "bg-rose-100 text-rose-800"
@@ -2503,40 +2490,25 @@ export default function LeadsPage() {
             <button
               type="button"
               onClick={handleResetAllFilters}
-              className="px-2 py-1.5 rounded-lg text-xs font-medium text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 transition-colors flex items-center gap-1 cursor-pointer"
+              className="h-9 px-3 rounded-xl text-xs font-medium text-zinc-600 hover:text-zinc-900 bg-white border border-zinc-200 hover:bg-zinc-50 transition-colors flex items-center gap-1.5 cursor-pointer shadow-card"
               title="Hapus semua filter dan kembalikan ke tampilan default"
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset</span>
             </button>
           )}
         </div>
 
         {/* Right Section: Compact High-Performance Search Input */}
-        <div className="relative flex-1 sm:flex-initial min-w-[200px] sm:min-w-[260px] max-w-sm">
-          {isSearching ? (
-            <RefreshCw className="w-3.5 h-3.5 text-blue-500 animate-spin absolute left-3 top-1/2 -translate-y-1/2" />
-          ) : (
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          )}
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari nama, handle, atau pesan..."
-            className="w-full h-8 pl-8 pr-7 text-xs rounded-lg border border-zinc-200 bg-zinc-50/50 hover:bg-zinc-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-zinc-900 focus:border-zinc-900 transition-colors shadow-card text-zinc-800 placeholder-zinc-400"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 cursor-pointer p-0.5"
-              title="Hapus pencarian"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
-        </div>
+        <SearchInput
+          wrapperClassName="flex-1 sm:flex-initial min-w-[200px] sm:min-w-[260px] max-w-sm"
+          isLoading={isSearching}
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Cari nama, handle, atau pesan..."
+          aria-label="Cari nama, handle, atau pesan prospek"
+          clearLabel="Hapus pencarian prospek"
+        />
       </div>
 
       {/* Strip Rentang Tanggal Kustom */}
@@ -2547,27 +2519,27 @@ export default function LeadsPage() {
             Rentang Waktu Kustom:
           </span>
           <div className="flex items-center gap-1.5">
-            <label className="text-zinc-500 text-[11px]">Dari:</label>
+            <label className="text-zinc-600 text-[11px] font-medium">Dari:</label>
             <input
               type="date"
               value={customStartDate}
               onChange={(e) => setCustomStartDate(e.target.value)}
-              className="px-2.5 py-1 text-xs bg-white border border-zinc-200 rounded-md focus:outline-none focus:ring-1 focus:ring-zinc-900"
+              className="h-9 px-3 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
             />
           </div>
           <div className="flex items-center gap-1.5">
-            <label className="text-zinc-500 text-[11px]">Sampai:</label>
+            <label className="text-zinc-600 text-[11px] font-medium">Sampai:</label>
             <input
               type="date"
               value={customEndDate}
               onChange={(e) => setCustomEndDate(e.target.value)}
-              className="px-2.5 py-1 text-xs bg-white border border-zinc-200 rounded-md focus:outline-none focus:ring-1 focus:ring-zinc-900"
+              className="h-9 px-3 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
             />
           </div>
           <button
             type="button"
             onClick={() => fetchLeads(false)}
-            className="px-3 py-1 bg-zinc-900 hover:bg-zinc-800 text-white font-medium rounded-md text-xs transition-colors cursor-pointer"
+            className="h-9 px-3.5 bg-zinc-900 hover:bg-zinc-800 text-white font-medium rounded-xl text-xs transition-colors cursor-pointer shadow-card"
           >
             Terapkan
           </button>
@@ -2846,7 +2818,7 @@ export default function LeadsPage() {
               <MessageSquare className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold text-zinc-900 tracking-tight">
+          <div className="text-2xl font-bold text-zinc-900 tracking-tight tabular-nums">
             {stats.totalLeads.toLocaleString("id-ID")}
           </div>
           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-zinc-500">
@@ -2882,7 +2854,7 @@ export default function LeadsPage() {
               <Flame className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold text-zinc-900 tracking-tight">
+          <div className="text-2xl font-bold text-zinc-900 tracking-tight tabular-nums">
             +{stats.newToday}
           </div>
           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-zinc-500">
@@ -2909,7 +2881,7 @@ export default function LeadsPage() {
               <Clock className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold text-amber-600 tracking-tight">
+          <div className="text-2xl font-bold text-amber-600 tracking-tight tabular-nums">
             {stats.followUpDueToday || 0}
           </div>
           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-700 font-medium">
@@ -2946,7 +2918,7 @@ export default function LeadsPage() {
             </div>
           </div>
           <div
-            className="text-2xl font-bold text-emerald-600 tracking-tight truncate"
+            className="text-2xl font-bold text-emerald-600 tracking-tight truncate tabular-nums"
             title={`Rp ${(stats.totalRevenue || 0).toLocaleString("id-ID")}`}
           >
             Rp {((stats.totalRevenue || 0) / 1000000).toFixed(1)} jt
@@ -2978,7 +2950,7 @@ export default function LeadsPage() {
               <UserCheck className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-bold text-zinc-900 tracking-tight">
+          <div className="text-2xl font-bold text-zinc-900 tracking-tight tabular-nums">
             {stats.qualifiedRate}
           </div>
           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-zinc-500">
@@ -4263,7 +4235,7 @@ export default function LeadsPage() {
                         e.target.value as LeadStatus,
                       )
                     }
-                    className="w-full text-xs font-medium rounded-lg px-3 py-2 border border-zinc-200 bg-white focus:outline-none focus:ring-1 focus:ring-zinc-900 cursor-pointer"
+                    className="w-full h-9 text-xs font-medium rounded-xl px-3 border border-zinc-200 bg-white focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 cursor-pointer"
                   >
                     <option value="NEW">Baru</option>
                     <option value="CONTACTED">Sedang Dihubungi</option>
@@ -4282,7 +4254,7 @@ export default function LeadsPage() {
                   <button
                     type="button"
                     onClick={() => handleToggleUnread(selectedLead)}
-                    className={`w-full py-2 px-3 rounded-lg border text-xs font-medium transition-colors text-center cursor-pointer ${
+                    className={`w-full h-9 px-3 rounded-xl border text-xs font-medium transition-colors text-center cursor-pointer ${
                       selectedLead.unread
                         ? "bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100"
                         : "bg-zinc-100 border-zinc-200 text-zinc-700 hover:bg-zinc-200"
@@ -4344,7 +4316,7 @@ export default function LeadsPage() {
                           setEditDealValue(parseRupiahRaw(e.target.value))
                         }
                         placeholder="Contoh: 1.500.000"
-                        className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-zinc-200 bg-white text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                        className="w-full h-9 pl-8 pr-3 rounded-xl border border-zinc-200 bg-white text-xs font-mono tabular-nums placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-600/15 focus:border-emerald-600"
                       />
                     </div>
                   </div>
@@ -4357,7 +4329,7 @@ export default function LeadsPage() {
                       type="datetime-local"
                       value={editFollowUpDate}
                       onChange={(e) => setEditFollowUpDate(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="w-full h-9 px-3 rounded-xl border border-zinc-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600/15 focus:border-emerald-600"
                     />
                   </div>
                 </div>
@@ -4367,7 +4339,7 @@ export default function LeadsPage() {
                     type="button"
                     disabled={isSavingDetails}
                     onClick={() => handleSaveLeadCrmDetails(selectedLead.id)}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-xs transition-colors disabled:opacity-60 cursor-pointer flex items-center gap-1.5"
+                    className="h-9 px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-xs transition-colors disabled:opacity-60 cursor-pointer flex items-center gap-1.5 shadow-card"
                   >
                     <Calendar className="w-3.5 h-3.5" />
                     <span>
@@ -4680,7 +4652,7 @@ export default function LeadsPage() {
                             ? "Formulir Kontak Web / Email Prospek"
                             : "@username"
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-900 text-xs"
+                  className="w-full h-9 px-3 rounded-xl border border-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 text-xs"
                 />
               </div>
 
@@ -4694,7 +4666,7 @@ export default function LeadsPage() {
                     value={addSenderName}
                     onChange={(e) => setAddSenderName(e.target.value)}
                     placeholder="Contoh: Budi Santoso"
-                    className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-900 text-xs"
+                    className="w-full h-9 px-3 rounded-xl border border-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 text-xs"
                   />
                 </div>
                 <div>
@@ -4706,7 +4678,7 @@ export default function LeadsPage() {
                     value={addSenderHandle}
                     onChange={(e) => setAddSenderHandle(e.target.value)}
                     placeholder="@budis / PT Solusi Digital"
-                    className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-900 text-xs"
+                    className="w-full h-9 px-3 rounded-xl border border-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 text-xs"
                   />
                 </div>
               </div>
@@ -4720,7 +4692,7 @@ export default function LeadsPage() {
                   value={addMessage}
                   onChange={(e) => setAddMessage(e.target.value)}
                   placeholder="Isi pesan awal, kebutuhan produk, atau pertanyaan prospek..."
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-900 text-xs resize-none"
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 text-xs resize-none"
                 />
               </div>
 
@@ -4731,7 +4703,7 @@ export default function LeadsPage() {
                     Potensi Nilai Deal (Rp)
                   </label>
                   <div className="relative">
-                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-medium text-xs">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 font-medium text-xs">
                       Rp
                     </span>
                     <input
@@ -4741,7 +4713,7 @@ export default function LeadsPage() {
                         setAddDealValue(parseRupiahRaw(e.target.value))
                       }
                       placeholder="Contoh: 2.500.000"
-                      className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-900 text-xs font-mono"
+                      className="w-full h-9 pl-8 pr-3 rounded-xl border border-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 text-xs font-mono tabular-nums"
                     />
                   </div>
                 </div>
@@ -4753,7 +4725,7 @@ export default function LeadsPage() {
                     type="datetime-local"
                     value={addFollowUpDate}
                     onChange={(e) => setAddFollowUpDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-900 text-xs"
+                    className="w-full h-9 px-3 rounded-xl border border-zinc-200 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 text-xs"
                   />
                 </div>
               </div>
@@ -4766,7 +4738,7 @@ export default function LeadsPage() {
                   <select
                     value={addStatus}
                     onChange={(e) => setAddStatus(e.target.value as LeadStatus)}
-                    className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-900 text-xs cursor-pointer"
+                    className="w-full h-9 px-3 rounded-xl border border-zinc-200 bg-white focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 text-xs cursor-pointer"
                   >
                     <option value="NEW">Baru</option>
                     <option value="CONTACTED">Sedang Dihubungi</option>
@@ -4783,7 +4755,7 @@ export default function LeadsPage() {
                     value={addAttribution}
                     onChange={(e) => setAddAttribution(e.target.value)}
                     placeholder="Walk-in / Event / Web"
-                    className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-900 text-xs"
+                    className="w-full h-9 px-3 rounded-xl border border-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 text-xs"
                   />
                 </div>
               </div>
@@ -4797,7 +4769,7 @@ export default function LeadsPage() {
                   value={addNotes}
                   onChange={(e) => setAddNotes(e.target.value)}
                   placeholder="Catatan internal awal untuk tim sales mengenai prospek ini..."
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-1 focus:ring-zinc-900 text-xs resize-none"
+                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 text-xs resize-none"
                 />
               </div>
         </form>

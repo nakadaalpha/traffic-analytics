@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { resolveElementName, getBrandBadgeStyle } from '@/lib/elementNaming';
 import { useAdaptiveSync } from '@/hooks/useAdaptiveSync';
-import { Badge, Button, Card, Input, Modal } from '@/components/ui';
+import { Badge, Button, Card, Input, Modal, SearchInput, SegmentedControl } from '@/components/ui';
 
 export interface MetricRow {
   project_id: string;
@@ -456,50 +456,15 @@ export function MetricsLiveTable({
         <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-zinc-50/80 border-b border-zinc-200">
           <div className="flex flex-wrap items-center gap-2">
             {/* Filter Buttons */}
-            <div className="flex items-center bg-white border border-zinc-200 rounded-lg p-0.5 shadow-card text-xs">
-              <button
-                type="button"
-                onClick={() => setCtaCategoryFilter('all')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  ctaCategoryFilter === 'all'
-                    ? 'bg-zinc-900 text-white shadow-sm font-semibold'
-                    : 'text-zinc-600 hover:text-zinc-900'
-                }`}
-              >
-                <span>Semua Tombol</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.5 leading-none rounded-full ${
-                    ctaCategoryFilter === 'all'
-                      ? 'bg-zinc-800 text-zinc-200'
-                      : 'bg-zinc-100 text-zinc-600'
-                  }`}
-                >
-                  {metrics.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setCtaCategoryFilter('social')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  ctaCategoryFilter === 'social'
-                    ? 'bg-zinc-900 text-white shadow-sm font-semibold'
-                    : 'text-zinc-600 hover:text-zinc-900'
-                }`}
-              >
-                <Share2 className="w-3 h-3" />
-                <span>Hanya Sosial Media</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.5 leading-none rounded-full ${
-                    ctaCategoryFilter === 'social'
-                      ? 'bg-zinc-800 text-zinc-200'
-                      : 'bg-zinc-100 text-zinc-600'
-                  }`}
-                >
-                  {socialMetricsCount}
-                </span>
-              </button>
-            </div>
+            <SegmentedControl
+              ariaLabel="Filter kategori tombol metrik"
+              value={ctaCategoryFilter}
+              onChange={setCtaCategoryFilter}
+              items={[
+                { id: 'all', label: 'Semua Tombol', count: metrics.length },
+                { id: 'social', label: 'Hanya Sosial Media', icon: <Share2 className="w-3 h-3" />, count: socialMetricsCount },
+              ]}
+            />
 
             {/* Reset Filter Button */}
             {(ctaCategoryFilter !== 'all' || searchQuery) && (
@@ -509,35 +474,22 @@ export function MetricsLiveTable({
                   setCtaCategoryFilter('all');
                   setSearchQuery('');
                 }}
-                className="px-2.5 py-1 text-xs text-zinc-600 hover:text-zinc-900 bg-white border border-zinc-200 rounded-md shadow-card flex items-center gap-1 cursor-pointer transition-colors"
+                className="h-9 px-3 text-xs font-medium text-zinc-600 hover:text-zinc-900 bg-white border border-zinc-200 rounded-xl shadow-card flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <X className="w-3 h-3 text-zinc-400" />
+                <X className="w-3.5 h-3.5 text-zinc-500" />
                 <span>Reset Filter</span>
               </button>
             )}
           </div>
 
           {/* Quick Search Input with Clear Button */}
-          <div className="relative min-w-[220px]">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Cari tombol atau path..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white border border-zinc-200 rounded-lg pl-8 pr-7 py-1 text-xs text-zinc-800 placeholder-zinc-400 focus:outline-none focus:border-zinc-400 shadow-card"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 cursor-pointer"
-                title="Bersihkan pencarian"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
+          <SearchInput
+            wrapperClassName="min-w-[220px]"
+            placeholder="Cari tombol atau path..."
+            value={searchQuery}
+            onChange={setSearchQuery}
+            clearLabel="Bersihkan pencarian"
+          />
         </div>
 
         {/* Table View */}
@@ -675,13 +627,13 @@ export function MetricsLiveTable({
                               style={{ width: `${Math.max(4, ratio)}%` }}
                             />
                           </div>
-                          <div className="text-[10px] text-zinc-400 font-mono flex items-center justify-between">
+                          <div className="text-[10px] text-zinc-500 font-mono tabular-nums flex items-center justify-between">
                             <span>{ratio}% dari tombol tertinggi</span>
                           </div>
                         </div>
                       </td>
                       <td className="px-5 py-3.5 text-center">
-                        <span className="inline-flex items-center justify-center min-w-8 px-2 py-0.5 rounded-full text-xs font-bold bg-zinc-100 text-zinc-900 border border-zinc-300">
+                        <span className="inline-flex items-center justify-center min-w-8 px-2 py-0.5 rounded-full text-xs font-bold tabular-nums bg-zinc-100 text-zinc-900 border border-zinc-300">
                           {row.total_clicks}
                         </span>
                       </td>

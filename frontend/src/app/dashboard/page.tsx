@@ -284,21 +284,21 @@ export default function DashboardOverviewPage() {
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             <Link
               href="/dashboard/social"
-              className="px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium transition-colors inline-flex items-center gap-1.5"
+              className="h-9 px-3 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium transition-colors inline-flex items-center gap-1.5 shadow-card"
             >
               <Share2 className="w-3.5 h-3.5 text-zinc-500" />
               <span>Analitik Sosmed</span>
             </Link>
             <Link
               href="/dashboard/leads"
-              className="px-3 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium transition-colors inline-flex items-center gap-1.5"
+              className="h-9 px-3 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium transition-colors inline-flex items-center gap-1.5 shadow-card"
             >
               <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
               <span>Leads &amp; DM</span>
             </Link>
             <Link
               href="/dashboard/projects"
-              className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition-colors"
+              className="h-9 px-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition-colors inline-flex items-center shadow-card"
             >
               + Hubungkan Website
             </Link>
@@ -323,7 +323,7 @@ export default function DashboardOverviewPage() {
             </div>
             <Link
               href="/dashboard/projects"
-              className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0 transition-all shadow-card cursor-pointer inline-flex items-center gap-1.5"
+              className="h-9 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0 transition-all shadow-card cursor-pointer inline-flex items-center gap-1.5"
             >
               <span>Panduan Pasang Tracker</span>
             </Link>
@@ -343,7 +343,7 @@ export default function DashboardOverviewPage() {
               </div>
             </div>
             <div>
-              <div className="text-2xl font-black text-zinc-900 tracking-tight">
+              <div className="text-2xl font-black text-zinc-900 tracking-tight tabular-nums">
                 {loading && metrics.length === 0 ? '...' : totalAllClicks.toLocaleString('id-ID')}
               </div>
               <p className="text-[11px] text-zinc-500 mt-0.5 truncate" title={topCta ? `Top: ${topResolvedName} (${topCta.total_clicks} klik)` : `${activeElementsCount} elemen CTA terpantau`}>
@@ -377,7 +377,7 @@ export default function DashboardOverviewPage() {
               </div>
             </div>
             <div>
-              <div className="text-2xl font-black text-zinc-900 tracking-tight">
+              <div className="text-2xl font-black text-zinc-900 tracking-tight tabular-nums">
                 {loading && !socialSummary ? '...' : (socialSummary?.totalFollowers || 0).toLocaleString('id-ID')}
               </div>
               <p className="text-[11px] text-zinc-500 mt-0.5">
@@ -407,7 +407,7 @@ export default function DashboardOverviewPage() {
               </div>
             </div>
             <div>
-              <div className="text-2xl font-black text-zinc-900 tracking-tight">
+              <div className="text-2xl font-black text-zinc-900 tracking-tight tabular-nums">
                 {loading && !leadsSummary ? '...' : (leadsSummary?.totalLeads || 0).toLocaleString('id-ID')}
               </div>
               <p className="text-[11px] text-zinc-500 mt-0.5">
@@ -437,7 +437,7 @@ export default function DashboardOverviewPage() {
               </div>
             </div>
             <div>
-              <div className="text-2xl font-black text-zinc-900 tracking-tight">
+              <div className="text-2xl font-black text-zinc-900 tracking-tight tabular-nums">
                 {loading && !leadsSummary
                   ? '...'
                   : new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(
@@ -468,6 +468,7 @@ export default function DashboardOverviewPage() {
       <AnalyticsChartJsDemo
         projectId={selectedProjectId}
         projectName={currentProject?.name}
+        periodFilter={periodFilter}
         metrics={metrics}
         events={events}
         loading={loading}

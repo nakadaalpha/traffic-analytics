@@ -30,6 +30,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { resolveElementName } from '@/lib/elementNaming';
+import { SegmentedControl } from '@/components/ui';
 
 ChartJS.register(
   CategoryScale,
@@ -71,6 +72,7 @@ export interface ClickEventRow {
 interface AnalyticsChartJsDemoProps {
   projectId?: string;
   projectName?: string;
+  periodFilter?: string;
   metrics?: MetricRow[];
   events?: ClickEventRow[];
   loading?: boolean;
@@ -148,12 +150,11 @@ function getOsColor(os: string): { bg: string; hover: string } {
 export default function AnalyticsChartJsDemo({
   projectId = '',
   projectName = '',
+  periodFilter = '30d',
   metrics = [],
   events = [],
   loading = false,
 }: AnalyticsChartJsDemoProps) {
-  const [timeRange, setTimeRange] = useState<'24h' | '7d' | '30d'>('7d');
-  
   // State Filter & Sorting untuk Horizontal Bar Chart CTA
   const [ctaFilter, setCtaFilter] = useState<'all' | 'social'>('all');
   const [ctaSort, setCtaSort] = useState<'desc' | 'asc' | 'alpha-asc' | 'alpha-desc'>('desc');
@@ -405,9 +406,9 @@ export default function AnalyticsChartJsDemo({
     },
   };
 
-  // 4. Data Tren Fluktuasi Waktu (Line Chart) Nyata dari created_at
+  // 4. Data Tren Fluktuasi Waktu (Line Chart) Nyata dari created_at (mengikuti filter periode utama)
   const lineChartData = useMemo(() => {
-    if (timeRange === '24h') {
+    if (periodFilter === '24h') {
       const labels = ['00-03', '03-06', '06-09', '09-12', '12-15', '15-18', '18-21', '21-24'];
       const counts = [0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -445,7 +446,7 @@ export default function AnalyticsChartJsDemo({
       };
     }
 
-    if (timeRange === '7d') {
+    if (periodFilter === '7d') {
       const days = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
       const counts = [0, 0, 0, 0, 0, 0, 0];
 
@@ -516,7 +517,7 @@ export default function AnalyticsChartJsDemo({
         },
       ],
     };
-  }, [events, timeRange]);
+  }, [events, periodFilter]);
 
   const maxTimelineCount = Math.max(...(lineChartData.datasets[0]?.data || [5]), 5);
   const lineOptions: any = {
@@ -608,59 +609,6 @@ export default function AnalyticsChartJsDemo({
 
   return (
     <div className="space-y-6">
-      {/* Header Bar Analitik dengan Filter Waktu */}
-      <div className="bg-white border border-zinc-200 rounded-xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-zinc-100 border border-zinc-200 text-zinc-700 text-[11px] font-medium mb-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-zinc-600" />
-            <span>Real-Time D1 Analytics &bull; Proyek: {projectName || projectId}</span>
-          </div>
-          <h2 className="text-base font-bold text-zinc-900 tracking-tight">
-            Visualisasi &amp; Wawasan Analitik CTA
-          </h2>
-          <p className="text-xs text-zinc-500">
-            Data analitik teragregasi langsung dari {events.length} riwayat klik nyata dan {metrics.length} elemen aktif
-          </p>
-        </div>
-
-        {/* Filter Rentang Waktu (24 Jam / 7 Hari / 30 Hari) */}
-        <div className="flex items-center gap-1 bg-zinc-100 p-1 rounded-lg border border-zinc-200 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setTimeRange('24h')}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-              timeRange === '24h'
-                ? 'bg-white text-zinc-900 shadow-sm border border-zinc-200/60'
-                : 'text-zinc-600 hover:text-zinc-900'
-            }`}
-          >
-            24 Jam
-          </button>
-          <button
-            type="button"
-            onClick={() => setTimeRange('7d')}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-              timeRange === '7d'
-                ? 'bg-white text-zinc-900 shadow-sm border border-zinc-200/60'
-                : 'text-zinc-600 hover:text-zinc-900'
-            }`}
-          >
-            7 Hari
-          </button>
-          <button
-            type="button"
-            onClick={() => setTimeRange('30d')}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-              timeRange === '30d'
-                ? 'bg-white text-zinc-900 shadow-sm border border-zinc-200/60'
-                : 'text-zinc-600 hover:text-zinc-900'
-            }`}
-          >
-            30 Hari
-          </button>
-        </div>
-      </div>
-
       {/* Grid Grafik Utama */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Kolom Kiri: Tren Waktu (Line Chart) - Span 2 */}
@@ -673,7 +621,7 @@ export default function AnalyticsChartJsDemo({
               <div>
                 <h3 className="text-sm font-bold text-zinc-900">Tren Fluktuasi Klik CTA</h3>
                 <p className="text-[11px] text-zinc-500">
-                  Total {events.length} event klik nyata dipetakan pada periode {timeRange}
+                  Total {events.length} event klik nyata dipetakan pada periode {periodFilter === 'all' ? 'semua waktu' : periodFilter}
                 </p>
               </div>
             </div>
@@ -758,48 +706,28 @@ export default function AnalyticsChartJsDemo({
           </div>
 
           {/* Controls Bar: Filter Kategori & Opsi Sorting */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-zinc-100">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-zinc-100">
             {/* Filter Pill: Semua vs Sosial Media */}
-            <div className="flex items-center bg-zinc-100 p-0.5 rounded-lg border border-zinc-200 text-xs">
-              <button
-                type="button"
-                onClick={() => setCtaFilter('all')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  ctaFilter === 'all'
-                    ? 'bg-white text-zinc-900 shadow-card border border-zinc-200/60 font-semibold'
-                    : 'text-zinc-600 hover:text-zinc-900'
-                }`}
-              >
-                <span>Semua</span>
-                <span className="text-[10px] px-1.5 py-0.5 leading-none rounded-full bg-zinc-200/60 text-zinc-700">
-                  {metrics.length}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCtaFilter('social')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  ctaFilter === 'social'
-                    ? 'bg-white text-zinc-900 shadow-card border border-zinc-200/60 font-semibold'
-                    : 'text-zinc-600 hover:text-zinc-900'
-                }`}
-              >
-                <Share2 className="w-3 h-3 text-zinc-600" />
-                <span>Hanya Sosmed</span>
-                <span className="text-[10px] px-1.5 py-0.5 leading-none rounded-full bg-zinc-200/60 text-zinc-700">
-                  {socialCtaCount}
-                </span>
-              </button>
-            </div>
+            <SegmentedControl
+              size="sm"
+              ariaLabel="Filter kategori tombol CTA"
+              value={ctaFilter}
+              onChange={setCtaFilter}
+              items={[
+                { id: 'all', label: 'Semua', count: metrics.length },
+                { id: 'social', label: 'Hanya Sosmed', icon: <Share2 className="w-3 h-3" />, count: socialCtaCount },
+              ]}
+            />
 
             {/* Sort & Limit Controls */}
             <div className="flex items-center gap-2">
               {/* Dropdown Sorting */}
-              <div className="flex items-center gap-1 bg-white border border-zinc-200 rounded-lg px-2 py-1 text-xs shadow-card">
-                <ArrowDownUp className="w-3 h-3 text-zinc-400 shrink-0" />
+              <div className="h-9 flex items-center gap-1.5 bg-white border border-zinc-200 rounded-xl px-3 text-xs shadow-card">
+                <ArrowDownUp className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                 <select
                   value={ctaSort}
                   onChange={(e) => setCtaSort(e.target.value as any)}
+                  aria-label="Urutkan data tombol CTA"
                   className="bg-transparent text-xs font-medium text-zinc-800 focus:outline-none cursor-pointer"
                 >
                   <option value="desc">Klik Terbanyak</option>
@@ -810,41 +738,17 @@ export default function AnalyticsChartJsDemo({
               </div>
 
               {/* Limit Pill: 5 / 10 / Semua */}
-              <div className="flex items-center bg-zinc-100 p-0.5 rounded-lg border border-zinc-200 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setCtaLimit(5)}
-                  className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
-                    ctaLimit === 5
-                      ? 'bg-white text-zinc-900 shadow-card font-semibold'
-                      : 'text-zinc-600 hover:text-zinc-900'
-                  }`}
-                >
-                  Top 5
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCtaLimit(10)}
-                  className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
-                    ctaLimit === 10
-                      ? 'bg-white text-zinc-900 shadow-card font-semibold'
-                      : 'text-zinc-600 hover:text-zinc-900'
-                  }`}
-                >
-                  Top 10
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCtaLimit('all')}
-                  className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
-                    ctaLimit === 'all'
-                      ? 'bg-white text-zinc-900 shadow-card font-semibold'
-                      : 'text-zinc-600 hover:text-zinc-900'
-                  }`}
-                >
-                  Semua
-                </button>
-              </div>
+              <SegmentedControl
+                size="sm"
+                ariaLabel="Batas jumlah tombol CTA"
+                value={String(ctaLimit) as '5' | '10' | 'all'}
+                onChange={(val) => setCtaLimit(val === 'all' ? 'all' : (Number(val) as 5 | 10))}
+                items={[
+                  { id: '5', label: 'Top 5' },
+                  { id: '10', label: 'Top 10' },
+                  { id: 'all', label: 'Semua' },
+                ]}
+              />
             </div>
           </div>
 

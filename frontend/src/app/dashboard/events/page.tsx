@@ -23,7 +23,7 @@ import {
 import { resolveElementName, getBrandBadgeStyle } from '@/lib/elementNaming';
 import { useProject } from '@/context/ProjectContext';
 import { useAdaptiveSync } from '@/hooks/useAdaptiveSync';
-import { Badge, Button, Card, EmptyState, PageHeader } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, PageHeader, SearchInput, SegmentedControl } from '@/components/ui';
 
 interface ClickEventRow {
   id: string;
@@ -380,57 +380,23 @@ export default function EventsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-zinc-50/80 border-b border-zinc-200">
           <div className="flex flex-wrap items-center gap-2">
             {/* Filter Buttons */}
-            <div className="flex items-center bg-white border border-zinc-200 rounded-lg p-0.5 shadow-card text-xs">
-              <button
-                type="button"
-                onClick={() => setCtaCategoryFilter('all')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  ctaCategoryFilter === 'all'
-                    ? 'bg-zinc-900 text-white shadow-sm font-semibold'
-                    : 'text-zinc-600 hover:text-zinc-900'
-                }`}
-              >
-                <span>Semua Tombol</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.5 leading-none rounded-full ${
-                    ctaCategoryFilter === 'all'
-                      ? 'bg-zinc-800 text-zinc-200'
-                      : 'bg-zinc-100 text-zinc-600'
-                  }`}
-                >
-                  {events.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setCtaCategoryFilter('social')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  ctaCategoryFilter === 'social'
-                    ? 'bg-zinc-900 text-white shadow-sm font-semibold'
-                    : 'text-zinc-600 hover:text-zinc-900'
-                }`}
-              >
-                <Share2 className="w-3 h-3" />
-                <span>Hanya Sosial Media</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.5 leading-none rounded-full ${
-                    ctaCategoryFilter === 'social'
-                      ? 'bg-zinc-800 text-zinc-200'
-                      : 'bg-zinc-100 text-zinc-600'
-                  }`}
-                >
-                  {socialEventsCount}
-                </span>
-              </button>
-            </div>
+            <SegmentedControl
+              ariaLabel="Filter kategori tombol"
+              value={ctaCategoryFilter}
+              onChange={setCtaCategoryFilter}
+              items={[
+                { id: 'all', label: 'Semua Tombol', count: events.length },
+                { id: 'social', label: 'Hanya Sosial Media', icon: <Share2 className="w-3 h-3" />, count: socialEventsCount },
+              ]}
+            />
 
             {/* Period Selector Dropdown */}
-            <div className="h-8 flex items-center gap-1.5 bg-white border border-zinc-200 rounded-lg px-2.5 shadow-card text-xs">
-              <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            <div className="h-9 flex items-center gap-1.5 bg-white border border-zinc-200 rounded-xl px-3 shadow-card text-xs">
+              <Calendar className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
               <select
                 value={periodFilter}
                 onChange={(e) => setPeriodFilter(e.target.value)}
+                aria-label="Filter rentang waktu log event"
                 className="bg-transparent text-xs font-semibold text-zinc-800 focus:outline-none cursor-pointer pr-1"
                 title="Filter rentang waktu log event"
               >
@@ -455,34 +421,22 @@ export default function EventsPage() {
                   setCustomStartDate('');
                   setCustomEndDate('');
                 }}
-                className="px-2.5 py-1 text-xs text-zinc-600 hover:text-zinc-900 bg-white border border-zinc-200 rounded-md shadow-card flex items-center gap-1 cursor-pointer transition-colors"
+                className="h-9 px-3 text-xs font-medium text-zinc-600 hover:text-zinc-900 bg-white border border-zinc-200 rounded-xl shadow-card flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <X className="w-3 h-3 text-zinc-400" />
+                <X className="w-3.5 h-3.5 text-zinc-500" />
                 <span>Reset Filter</span>
               </button>
             )}
           </div>
 
           {/* Quick Search Input */}
-          <div className="relative min-w-[220px]">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Cari tombol, path, kota..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white border border-zinc-200 rounded-lg pl-8 pr-7 py-1 text-xs text-zinc-800 placeholder-zinc-400 focus:outline-none focus:border-zinc-400 shadow-card"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
+          <SearchInput
+            wrapperClassName="min-w-[220px]"
+            placeholder="Cari tombol, path, kota..."
+            value={searchQuery}
+            onChange={setSearchQuery}
+            clearLabel="Bersihkan pencarian event"
+          />
         </div>
 
         {/* Strip Rentang Tanggal Kustom */}
@@ -493,27 +447,27 @@ export default function EventsPage() {
               Rentang Waktu Kustom:
             </span>
             <div className="flex items-center gap-1.5">
-              <label className="text-zinc-500 text-[11px]">Dari:</label>
+              <label className="text-zinc-600 text-[11px] font-medium">Dari:</label>
               <input
                 type="date"
                 value={customStartDate}
                 onChange={(e) => setCustomStartDate(e.target.value)}
-                className="px-2.5 py-1 text-xs bg-white border border-zinc-200 rounded-md focus:outline-none focus:ring-1 focus:ring-zinc-900"
+                className="h-9 px-3 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
               />
             </div>
             <div className="flex items-center gap-1.5">
-              <label className="text-zinc-500 text-[11px]">Sampai:</label>
+              <label className="text-zinc-600 text-[11px] font-medium">Sampai:</label>
               <input
                 type="date"
                 value={customEndDate}
                 onChange={(e) => setCustomEndDate(e.target.value)}
-                className="px-2.5 py-1 text-xs bg-white border border-zinc-200 rounded-md focus:outline-none focus:ring-1 focus:ring-zinc-900"
+                className="h-9 px-3 text-xs bg-white border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
               />
             </div>
             <button
               type="button"
               onClick={fetchEvents}
-              className="px-3 py-1 bg-zinc-900 hover:bg-zinc-800 text-white font-medium rounded-md text-xs transition-colors cursor-pointer"
+              className="h-9 px-3.5 bg-zinc-900 hover:bg-zinc-800 text-white font-medium rounded-xl text-xs transition-colors cursor-pointer shadow-card"
             >
               Terapkan
             </button>

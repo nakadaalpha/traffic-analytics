@@ -25,6 +25,7 @@ import {
   X,
   Sparkles,
   UserCog,
+  Users,
 } from 'lucide-react';
 
 interface PaletteItem {
@@ -112,11 +113,20 @@ export function CommandPalette() {
       {
         id: 'nav-projects',
         category: 'Navigasi Halaman',
-        title: 'Manajemen Workspace & RBAC',
-        subtitle: 'Pengaturan brand, domain whitelisting, API keys, dan hak akses tim',
+        title: 'Manajemen Workspace & Integrasi',
+        subtitle: 'Pengaturan brand, domain whitelisting, API keys, tracker, dan webhooks',
         icon: Layers,
-        keywords: ['workspace', 'project', 'brand', 'rbac', 'members', 'api key', 'whitelist'],
+        keywords: ['workspace', 'project', 'brand', 'api key', 'whitelist', 'webhook'],
         action: () => router.push('/dashboard/projects'),
+      },
+      {
+        id: 'nav-team',
+        category: 'Navigasi Halaman',
+        title: 'Anggota Tim & Hak Akses (RBAC)',
+        subtitle: 'Undang anggota tim dan atur peran Owner, Editor, atau Viewer per workspace',
+        icon: Users,
+        keywords: ['team', 'tim', 'anggota', 'rbac', 'members', 'role', 'hak akses', 'invite'],
+        action: () => router.push('/dashboard/team'),
       },
       {
         id: 'nav-docs',
@@ -276,7 +286,7 @@ export function CommandPalette() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Ketik nama halaman, aksi, atau brand workspace..."
-            className="flex-1 bg-transparent text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none"
+            className="flex-1 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-500 focus:outline-none"
           />
           {query ? (
             <button
