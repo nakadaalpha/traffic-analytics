@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCommandPalette } from '@/context/CommandPaletteContext';
 import { useProject } from '@/context/ProjectContext';
+import { useAuth } from '@/context/AuthContext';
 import { Badge, EmptyState } from '@/components/ui';
 import {
   Search,
@@ -26,6 +27,7 @@ import {
   Sparkles,
   UserCog,
   Users,
+  ShieldAlert,
 } from 'lucide-react';
 
 interface PaletteItem {
@@ -43,6 +45,7 @@ interface PaletteItem {
 export function CommandPalette() {
   const { isOpen, closeCommandPalette } = useCommandPalette();
   const { currentProject, projects, selectProject } = useProject();
+  const { user } = useAuth();
   const router = useRouter();
 
   const [query, setQuery] = useState('');
@@ -146,6 +149,20 @@ export function CommandPalette() {
         keywords: ['profile', 'profil', 'settings', 'pengaturan', 'password', 'sandi', 'recovery', 'sesi', 'timezone'],
         action: () => router.push('/dashboard/settings'),
       },
+      ...(user?.systemRole === 'superadmin'
+        ? [
+            {
+              id: 'nav-admin',
+              category: 'Navigasi Halaman' as const,
+              title: 'Superadmin Console',
+              subtitle: 'Kontrol makro pengguna, workspace, integrasi, sinkronisasi global & audit log',
+              icon: ShieldAlert,
+              keywords: ['admin', 'superadmin', 'root', 'audit', 'suspend', 'users', 'system'],
+              badge: 'ROOT',
+              action: () => router.push('/dashboard/admin'),
+            },
+          ]
+        : []),
 
       // Category 2: Aksi Cepat Operasional
       {

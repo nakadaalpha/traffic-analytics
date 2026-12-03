@@ -18,6 +18,7 @@ backend/.dev.vars.*
 dist/
 build/
 .next/
+.open-next/
 out/
 .wrangler/
 

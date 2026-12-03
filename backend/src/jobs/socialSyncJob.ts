@@ -533,7 +533,9 @@ export async function syncSocialPostsForConnection(
               ).run().catch(() => null);
 
               if (playlistRes && playlistRes.data && Array.isArray(playlistRes.data.items)) {
-                rawVideoItems = playlistRes.data.items;
+                rawVideoItems = playlistRes.data.items.filter(
+                  (it: any) => !it?.snippet?.channelId || !ch.id || it.snippet.channelId === ch.id
+                );
               }
             }
 
@@ -550,7 +552,11 @@ export async function syncSocialPostsForConnection(
               }).catch(() => null);
 
               if (actRes && actRes.data && Array.isArray(actRes.data.items)) {
-                const uploadActs = actRes.data.items.filter((a: any) => a.snippet?.type === 'upload' || a.contentDetails?.upload);
+                const uploadActs = actRes.data.items.filter(
+                  (a: any) =>
+                    (a.snippet?.type === 'upload' || a.contentDetails?.upload) &&
+                    (!a.snippet?.channelId || !ch.id || a.snippet.channelId === ch.id)
+                );
                 if (uploadActs.length > 0) {
                   rawVideoItems = uploadActs.map((a: any) => ({
                     contentDetails: { videoId: a.contentDetails?.upload?.videoId || a.id },
@@ -597,6 +603,7 @@ export async function syncSocialPostsForConnection(
                 for (const vidId of foundVideoIds) {
                   let vTitle = '.';
                   let vThumb = `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`;
+                  let belongsToChannel = true;
 
                   const oembedRes = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${vidId}&format=json`).catch(() => null);
                   if (oembedRes && oembedRes.ok) {
@@ -604,8 +611,16 @@ export async function syncSocialPostsForConnection(
                     if (oembed) {
                       if (oembed.title) vTitle = oembed.title;
                       if (oembed.thumbnail_url) vThumb = oembed.thumbnail_url;
+                      // Guard: pastikan video benar-benar milik handle channel koneksi ini (cegah video rekomendasi bocor)
+                      if (typeof oembed.author_url === 'string' && handleClean) {
+                        const authorLower = oembed.author_url.toLowerCase();
+                        if (!authorLower.includes(handleClean.toLowerCase())) {
+                          belongsToChannel = false;
+                        }
+                      }
                     }
                   }
+                  if (!belongsToChannel) continue;
 
                   let liveViews = 0;
                   let liveLikes = 0;
@@ -671,7 +686,11 @@ export async function syncSocialPostsForConnection(
                 });
 
                 if (vidStatsRes && vidStatsRes.data && Array.isArray(vidStatsRes.data.items)) {
+                  const activeChannelId = chList[0]?.id;
                   for (const v of vidStatsRes.data.items) {
+                    if (activeChannelId && v.snippet?.channelId && v.snippet.channelId !== activeChannelId) {
+                      continue;
+                    }
                     videoDetailsMap.set(v.id, v);
                   }
                 }
@@ -842,10 +861,24 @@ export async function syncSocialPostsForConnection(
           } while (nextCursor && pageCount < MAX_PAGES);
 
           // Deduplikasi in-memory: pastikan tiap postingan unik diproses tepat 1 kali
-          // untuk mencegah race condition upload thumbnail dan duplikasi komputasi
+          // sekaligus validasi kepemilikan username agar konten akun lain tidak bocor
+          const expectedIgHandle =
+            typeof conn.account_handle === 'string'
+              ? conn.account_handle.replace(/^@/, '').trim().toLowerCase()
+              : '';
           const uniqueRawMap = new Map<string, any>();
           for (const item of rawItems) {
-            if (item && item.id && !uniqueRawMap.has(String(item.id))) {
+            if (!item || !item.id) continue;
+            if (
+              expectedIgHandle &&
+              expectedIgHandle !== 'instagram_account' &&
+              typeof item.username === 'string' &&
+              item.username.trim() &&
+              item.username.trim().toLowerCase() !== expectedIgHandle
+            ) {
+              continue;
+            }
+            if (!uniqueRawMap.has(String(item.id))) {
               uniqueRawMap.set(String(item.id), item);
             }
           }
@@ -1185,6 +1218,21 @@ export async function syncSocialPostsForConnection(
           JSON.stringify(extras)
         )
         .run();
+    }
+
+    // Stale-post pruning: jika sinkronisasi YouTube mengembalikan daftar video resmi (<= 25),
+    // hapus postingan lama/yatim pada connection_id ini yang tidak lagi ada di channel
+    if (platform === 'youtube' && realPosts.length > 0 && realPosts.length < 25) {
+      const activeIds = postsToInsert.map((p) => p.id);
+      if (activeIds.length > 0) {
+        const placeholders = activeIds.map(() => '?').join(', ');
+        await env.DB.prepare(
+          `DELETE FROM social_posts WHERE connection_id = ? AND id NOT IN (${placeholders});`
+        )
+          .bind(conn.id, ...activeIds)
+          .run()
+          .catch(() => null);
+      }
     }
 
     console.log(`[Social Posts Sync] Synced ${postsToInsert.length} posts for connection ${conn.id} (${platform})`);

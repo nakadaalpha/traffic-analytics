@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "firenalytics-web",
+  "account_id": "1e0a7726e8d0dda8f2a40a61d5297037",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2024-09-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "firenalytics-web"
+    },
+    {
+      "binding": "BACKEND_API",
+      "service": "traffic-analytics-api"
+    }
+  ]
+}

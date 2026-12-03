@@ -416,13 +416,14 @@ export async function extractUser(c: any): Promise<{ id: string; username: strin
 
     if (!payload || !payload.sub) return null;
 
-    // Validasi token_version terhadap database bila tersedia (Global Session Revocation)
+    // Validasi token_version & is_suspended terhadap database (Global Session Revocation & Suspension)
     if (c.env?.DB) {
       try {
         const row: any = await c.env.DB.prepare(
-          `SELECT token_version FROM users WHERE id = ? LIMIT 1;`
+          `SELECT token_version, is_suspended FROM users WHERE id = ? LIMIT 1;`
         ).bind(payload.sub).first();
         if (!row) return null;
+        if (Number(row.is_suspended || 0) === 1) return null;
         if (Number(row.token_version || 1) !== Number(payload.tv || 1)) {
           return null;
         }
@@ -3434,16 +3435,16 @@ composioRouter.patch('/leads/:id', async (c) => {
             if (!comp) return;
 
             const targetLead: any = await c.env.DB.prepare(
-              'SELECT platform, external_sender_id, thread_id, connection_id FROM inbound_leads WHERE id = ? LIMIT 1;'
-            ).bind(leadId).first();
+              'SELECT platform, external_sender_id, thread_id, connection_id FROM inbound_leads WHERE id = ? AND user_id = ? LIMIT 1;'
+            ).bind(leadId, user.id).first();
 
             if (!targetLead) return;
 
             let conn: any = null;
             if (targetLead.connection_id) {
               conn = await c.env.DB.prepare(
-                'SELECT composio_connection_id, user_id FROM social_connections WHERE composio_connection_id = ? LIMIT 1;'
-              ).bind(targetLead.connection_id).first();
+                'SELECT composio_connection_id, user_id FROM social_connections WHERE composio_connection_id = ? AND user_id = ? LIMIT 1;'
+              ).bind(targetLead.connection_id, user.id).first();
             }
             if (!conn) {
               conn = await c.env.DB.prepare(

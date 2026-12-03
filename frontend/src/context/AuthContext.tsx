@@ -35,6 +35,8 @@ export interface User {
   timezone?: string;
   preferences?: UserPreferences;
   emailVerified?: boolean;
+  systemRole?: 'user' | 'superadmin';
+  isSuspended?: boolean;
   lastLoginAt?: string | null;
   lastLoginIp?: string | null;
   createdAt?: string | null;

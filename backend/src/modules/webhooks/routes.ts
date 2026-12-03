@@ -174,10 +174,8 @@ webhookRouter.post('/meta', async (c) => {
         }
 
         if (!connRow) {
-          connRow = await c.env.DB.prepare(
-            `SELECT id, user_id, project_id, account_handle FROM social_connections 
-             WHERE platform = 'instagram' AND status = 'ACTIVE' ORDER BY created_at DESC LIMIT 1;`
-          ).first();
+          console.warn(`[Webhook Isolation] Instagram account ${businessAccountId || 'unknown'} tidak cocok dengan koneksi aktif mana pun; event dilewati untuk mencegah kebocoran lintas-tenant.`);
+          continue;
         }
 
         const { projectId: effectiveProjectId, userId: effectiveUserId } = await resolveValidProjectAndUser(
@@ -282,10 +280,8 @@ webhookRouter.post('/meta', async (c) => {
           }
 
           if (!connRow) {
-            connRow = await c.env.DB.prepare(
-              `SELECT id, user_id, project_id FROM social_connections 
-               WHERE platform = 'whatsapp' AND status = 'ACTIVE' ORDER BY created_at DESC LIMIT 1;`
-            ).first();
+            console.warn(`[Webhook Isolation] WhatsApp phoneNumberId ${phoneNumberId || 'unknown'} tidak cocok dengan koneksi aktif mana pun; event dilewati untuk mencegah kebocoran lintas-tenant.`);
+            continue;
           }
 
           const { projectId: effectiveProjectId, userId: effectiveUserId } = await resolveValidProjectAndUser(
@@ -362,10 +358,20 @@ webhookRouter.post('/meta', async (c) => {
         const pageId = String(entry.id || '').trim();
         const messagingList = Array.isArray(entry.messaging) ? entry.messaging : [];
 
-        let connRow: any = await c.env.DB.prepare(
-          `SELECT id, user_id, project_id FROM social_connections 
-           WHERE platform = 'facebook' AND status = 'ACTIVE' ORDER BY created_at DESC LIMIT 1;`
-        ).first();
+        let connRow: any = null;
+        if (pageId) {
+          connRow = await c.env.DB.prepare(
+            `SELECT id, user_id, project_id FROM social_connections 
+             WHERE platform = 'facebook' AND (composio_connection_id LIKE ? OR account_handle LIKE ?) LIMIT 1;`
+          )
+            .bind(`%${pageId}%`, `%${pageId}%`)
+            .first();
+        }
+
+        if (!connRow) {
+          console.warn(`[Webhook Isolation] Facebook pageId ${pageId || 'unknown'} tidak cocok dengan koneksi aktif mana pun; event dilewati untuk mencegah kebocoran lintas-tenant.`);
+          continue;
+        }
 
         const { projectId: effectiveProjectId, userId: effectiveUserId } = await resolveValidProjectAndUser(
           c.env.DB,

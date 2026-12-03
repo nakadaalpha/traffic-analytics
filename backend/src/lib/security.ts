@@ -143,3 +143,124 @@ export function validateOwaspPassword(password: string): string | null {
   }
   return null;
 }
+
+const PBKDF2_ITERATIONS = 100000;
+const SALT_BYTES = 16;
+const KEY_BYTES = 32;
+
+function hexToBuffer(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < hex.length; i += 2) {
+    bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
+  }
+  return bytes;
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(password),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits']
+  );
+
+  const derivedBits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt,
+      iterations: PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    KEY_BYTES * 8
+  );
+
+  return `${bufferToHex(salt.buffer)}:${bufferToHex(derivedBits)}`;
+}
+
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+  try {
+    const parts = storedHash.split(':');
+    if (parts.length !== 2) return false;
+    const [saltHex, originalHashHex] = parts;
+    const salt = hexToBuffer(saltHex);
+
+    const enc = new TextEncoder();
+    const keyMaterial = await crypto.subtle.importKey(
+      'raw',
+      enc.encode(password),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveBits']
+    );
+
+    const derivedBits = await crypto.subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        salt,
+        iterations: PBKDF2_ITERATIONS,
+        hash: 'SHA-256',
+      },
+      keyMaterial,
+      KEY_BYTES * 8
+    );
+
+    const computedHashHex = bufferToHex(derivedBits);
+    return timingSafeEqual(computedHashHex, originalHashHex);
+  } catch {
+    return false;
+  }
+}
+
+export function anonymizeIp(ip: string | undefined | null): string {
+  if (!ip) return '0.0.0.0';
+  if (ip.includes('.')) {
+    return ip.replace(/\.\d+$/, '.0');
+  }
+  if (ip.includes(':')) {
+    const parts = ip.split(':');
+    return parts.slice(0, 3).join(':') + '::';
+  }
+  return ip;
+}
+
+let usersProfileColumnsEnsured = false;
+
+export async function ensureUsersProfileColumns(db: D1Database): Promise<void> {
+  if (usersProfileColumnsEnsured) return;
+  const statements = [
+    `ALTER TABLE users ADD COLUMN job_title TEXT;`,
+    `ALTER TABLE users ADD COLUMN avatar_color TEXT DEFAULT 'zinc';`,
+    `ALTER TABLE users ADD COLUMN timezone TEXT DEFAULT 'Asia/Jakarta';`,
+    `ALTER TABLE users ADD COLUMN preferences TEXT;`,
+    `ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1 NOT NULL;`,
+    `ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0 NOT NULL;`,
+    `ALTER TABLE users ADD COLUMN system_role TEXT DEFAULT 'user' NOT NULL;`,
+    `ALTER TABLE users ADD COLUMN is_suspended INTEGER DEFAULT 0 NOT NULL;`,
+    `ALTER TABLE users ADD COLUMN last_login_at TEXT;`,
+    `ALTER TABLE users ADD COLUMN last_login_ip TEXT;`,
+    `ALTER TABLE users ADD COLUMN updated_at TEXT;`,
+    `CREATE TABLE IF NOT EXISTS admin_audit_logs (
+      id TEXT PRIMARY KEY,
+      admin_user_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      metadata_json TEXT,
+      ip_address TEXT,
+      created_at TEXT DEFAULT (datetime('now')) NOT NULL,
+      FOREIGN KEY (admin_user_id) REFERENCES users(id) ON DELETE CASCADE
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_admin_audit_time ON admin_audit_logs (created_at DESC);`,
+    `CREATE INDEX IF NOT EXISTS idx_admin_audit_admin ON admin_audit_logs (admin_user_id, created_at DESC);`,
+  ];
+  for (const sql of statements) {
+    try {
+      await db.prepare(sql).run();
+    } catch {}
+  }
+  usersProfileColumnsEnsured = true;
+}

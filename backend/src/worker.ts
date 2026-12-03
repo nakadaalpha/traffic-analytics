@@ -5,16 +5,21 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { composioRouter, parseDatePeriod } from './modules/composio/routes';
 import { webhookRouter } from './modules/webhooks/routes';
 import { mediaRouter } from './modules/media/routes';
+import { adminRouter } from './modules/admin/routes';
 import { handleSocialMediaSync } from './jobs/socialSyncJob';
 import {
+  anonymizeIp,
   bufferToHex,
   checkRateLimit,
+  ensureUsersProfileColumns,
   getJwtSecret,
+  hashPassword,
   isLocalDevEnv,
   sanitizeInput,
   sha256Hex,
   timingSafeEqual,
   validateOwaspPassword,
+  verifyPassword,
 } from './lib/security';
 import { buildPasswordResetEmailContent, sendTransactionalEmail } from './modules/mail/service';
 
@@ -41,93 +46,6 @@ export type Variables = {
 };
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
-
-// -------------------------------------------------------------
-// Security & Utilities (Web Crypto PBKDF2 Password Hashing)
-// -------------------------------------------------------------
-const PBKDF2_ITERATIONS = 100000;
-const SALT_BYTES = 16;
-const KEY_BYTES = 32;
-
-function hexToBuffer(hex: string): Uint8Array {
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < hex.length; i += 2) {
-    bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
-  }
-  return bytes;
-}
-
-async function hashPassword(password: string): Promise<string> {
-  const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
-  const enc = new TextEncoder();
-  const keyMaterial = await crypto.subtle.importKey(
-    'raw',
-    enc.encode(password),
-    { name: 'PBKDF2' },
-    false,
-    ['deriveBits']
-  );
-
-  const derivedBits = await crypto.subtle.deriveBits(
-    {
-      name: 'PBKDF2',
-      salt,
-      iterations: PBKDF2_ITERATIONS,
-      hash: 'SHA-256',
-    },
-    keyMaterial,
-    KEY_BYTES * 8
-  );
-
-  return `${bufferToHex(salt.buffer)}:${bufferToHex(derivedBits)}`;
-}
-
-async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
-  try {
-    const parts = storedHash.split(':');
-    if (parts.length !== 2) return false;
-    const [saltHex, originalHashHex] = parts;
-    const salt = hexToBuffer(saltHex);
-
-    const enc = new TextEncoder();
-    const keyMaterial = await crypto.subtle.importKey(
-      'raw',
-      enc.encode(password),
-      { name: 'PBKDF2' },
-      false,
-      ['deriveBits']
-    );
-
-    const derivedBits = await crypto.subtle.deriveBits(
-      {
-        name: 'PBKDF2',
-        salt,
-        iterations: PBKDF2_ITERATIONS,
-        hash: 'SHA-256',
-      },
-      keyMaterial,
-      KEY_BYTES * 8
-    );
-
-    const computedHashHex = bufferToHex(derivedBits);
-    return timingSafeEqual(computedHashHex, originalHashHex);
-  } catch {
-    return false;
-  }
-}
-
-// Anonymize IP address (GDPR / UU PDP compliance)
-function anonymizeIp(ip: string | undefined | null): string {
-  if (!ip) return '0.0.0.0';
-  if (ip.includes('.')) {
-    return ip.replace(/\.\d+$/, '.0');
-  }
-  if (ip.includes(':')) {
-    const parts = ip.split(':');
-    return parts.slice(0, 3).join(':') + '::';
-  }
-  return ip;
-}
 
 // Helper untuk mengekstrak hostname murni dari URL / Origin / Referer
 function extractHostname(input: string | null | undefined): string | null {
@@ -358,31 +276,8 @@ app.use(
 );
 
 // -------------------------------------------------------------
-// User Profile Schema Helper & Session Utilities
+// User Profile Formatter & Session Utilities
 // -------------------------------------------------------------
-let usersProfileColumnsEnsured = false;
-
-async function ensureUsersProfileColumns(db: D1Database): Promise<void> {
-  if (usersProfileColumnsEnsured) return;
-  const statements = [
-    `ALTER TABLE users ADD COLUMN job_title TEXT;`,
-    `ALTER TABLE users ADD COLUMN avatar_color TEXT DEFAULT 'zinc';`,
-    `ALTER TABLE users ADD COLUMN timezone TEXT DEFAULT 'Asia/Jakarta';`,
-    `ALTER TABLE users ADD COLUMN preferences TEXT;`,
-    `ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1 NOT NULL;`,
-    `ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0 NOT NULL;`,
-    `ALTER TABLE users ADD COLUMN last_login_at TEXT;`,
-    `ALTER TABLE users ADD COLUMN last_login_ip TEXT;`,
-    `ALTER TABLE users ADD COLUMN updated_at TEXT;`,
-  ];
-  for (const sql of statements) {
-    try {
-      await db.prepare(sql).run();
-    } catch {}
-  }
-  usersProfileColumnsEnsured = true;
-}
-
 export interface UserPreferences {
   defaultProjectId: string | null;
   defaultPeriod: '7d' | '30d' | '90d' | 'all';
@@ -422,6 +317,8 @@ function formatUserProfile(row: any) {
     timezone: row.timezone || 'Asia/Jakarta',
     preferences: parseUserPreferences(row.preferences),
     emailVerified: Boolean(row.email_verified),
+    systemRole: row.system_role === 'superadmin' ? 'superadmin' : 'user',
+    isSuspended: Boolean(row.is_suspended),
     lastLoginAt: row.last_login_at || null,
     lastLoginIp: row.last_login_ip || null,
     createdAt: row.created_at || null,
@@ -476,12 +373,13 @@ async function extractCurrentUser(c: any): Promise<{ id: string; username: strin
     // Validasi token_version di D1 agar Global Session Revocation & Account Deletion berlaku instan
     await ensureUsersProfileColumns(c.env.DB);
     const dbUser: any = await c.env.DB.prepare(
-      `SELECT id, username, email, token_version FROM users WHERE id = ? LIMIT 1;`
+      `SELECT id, username, email, token_version, is_suspended FROM users WHERE id = ? LIMIT 1;`
     )
       .bind(payload.sub)
       .first();
 
     if (!dbUser) return null;
+    if (Number(dbUser.is_suspended || 0) === 1) return null;
     if (Number(dbUser.token_version || 1) !== Number(payload.tv || 1)) {
       return null;
     }
@@ -531,6 +429,11 @@ app.route('/api/webhooks', webhookRouter);
 // Cloudflare R2 Permanent Media & Thumbnails Storage Engine
 // -------------------------------------------------------------
 app.route('/api/media', mediaRouter);
+
+// -------------------------------------------------------------
+// Superadmin Platform Control Engine
+// -------------------------------------------------------------
+app.route('/api/admin', adminRouter);
 
 // -------------------------------------------------------------
 // GET /tracker.js (Edge-Served Universal Tracker Script)
@@ -969,7 +872,7 @@ app.post('/api/auth/login', async (c) => {
 
     // Cari user berdasarkan email ATAU username
     const user = await c.env.DB.prepare(
-      `SELECT id, name, email, username, password_hash, job_title, avatar_color, timezone, preferences, token_version, email_verified, created_at
+      `SELECT id, name, email, username, password_hash, job_title, avatar_color, timezone, preferences, token_version, email_verified, system_role, is_suspended, created_at
        FROM users WHERE email = ? OR username = ? LIMIT 1;`
     )
       .bind(identifier, identifier)
@@ -984,6 +887,13 @@ app.post('/api/auth/login', async (c) => {
     const isValid = await verifyPassword(password, user.password_hash);
     if (!isValid) {
       return c.json({ success: false, error: GENERIC_ERROR }, 401);
+    }
+
+    if (Number(user.is_suspended || 0) === 1) {
+      return c.json(
+        { success: false, error: 'Akun Anda sedang ditangguhkan oleh Superadmin. Silakan hubungi administrator.' },
+        403
+      );
     }
 
     // Catat jejak login terakhir dengan IP tersamarkan (UU PDP compliant)
@@ -1030,7 +940,7 @@ app.get('/api/auth/me', authMiddleware, async (c) => {
 
     await ensureUsersProfileColumns(c.env.DB);
     const dbUser: any = await c.env.DB.prepare(
-      `SELECT id, name, email, username, job_title, avatar_color, timezone, preferences, email_verified, last_login_at, last_login_ip, created_at
+      `SELECT id, name, email, username, job_title, avatar_color, timezone, preferences, email_verified, system_role, is_suspended, last_login_at, last_login_ip, created_at
        FROM users WHERE id = ? LIMIT 1;`
     )
       .bind(authUser.id)

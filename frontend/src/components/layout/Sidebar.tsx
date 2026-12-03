@@ -28,6 +28,7 @@ import {
   LogOut,
   User as UserIcon,
   Users,
+  ShieldAlert,
 } from 'lucide-react';
 
 export function Sidebar() {
@@ -139,6 +140,17 @@ export function Sidebar() {
       href: '/dashboard/team',
       icon: Users,
     },
+    ...(user?.systemRole === 'superadmin'
+      ? [
+          {
+            name: 'Superadmin Console',
+            href: '/dashboard/admin',
+            icon: ShieldAlert,
+            badge: 'ROOT',
+            isAlert: true,
+          },
+        ]
+      : []),
   ];
 
   return (

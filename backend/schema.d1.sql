@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS users (
     preferences TEXT,
     token_version INTEGER DEFAULT 1 NOT NULL,
     email_verified INTEGER DEFAULT 0 NOT NULL,
+    system_role TEXT DEFAULT 'user' NOT NULL,
+    is_suspended INTEGER DEFAULT 0 NOT NULL,
     last_login_at TEXT,
     last_login_ip TEXT,
     updated_at TEXT,
@@ -274,6 +276,23 @@ CREATE TABLE IF NOT EXISTS user_recovery_codes (
 
 CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON user_recovery_codes (user_id, used);
 CREATE INDEX IF NOT EXISTS idx_recovery_codes_hash ON user_recovery_codes (code_hash);
+
+-- 14. Tabel admin_audit_logs: Log audit permanen (append-only) untuk seluruh aksi Superadmin
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+    id TEXT PRIMARY KEY,
+    admin_user_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL, -- 'user', 'project', 'connection', 'system'
+    target_id TEXT NOT NULL,
+    metadata_json TEXT,
+    ip_address TEXT,
+    created_at TEXT DEFAULT (datetime('now')) NOT NULL,
+    FOREIGN KEY (admin_user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_audit_time ON admin_audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_admin ON admin_audit_logs (admin_user_id, created_at DESC);
+
 
 
 
